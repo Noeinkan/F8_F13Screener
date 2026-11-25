@@ -57,7 +57,7 @@ fi
 
 # 6. Install systemd services
 echo "→ Installo i servizi systemd..."
-sudo sed -i 's/\r$//' "$APP_DIR/deploy/f8-screener.service" "$APP_DIR/deploy/f8-api.service" "$APP_DIR/deploy/f8-web.service" "$APP_DIR/deploy/f8-heartbeat.service" "$APP_DIR/deploy/f8-heartbeat.timer"
+sudo sed -i 's/\r$//' "$APP_DIR/deploy/f8-screener.service" "$APP_DIR/deploy/f8-api.service" "$APP_DIR/deploy/f8-web.service" "$APP_DIR/deploy/f8-heartbeat.service" "$APP_DIR/deploy/f8-heartbeat.timer" "$APP_DIR/deploy/f8-poll.env"
 sudo cp "$APP_DIR/deploy/f8-screener.service"   /etc/systemd/system/
 sudo cp "$APP_DIR/deploy/f8-api.service"       /etc/systemd/system/
 sudo cp "$APP_DIR/deploy/f8-web.service"       /etc/systemd/system/
@@ -84,5 +84,8 @@ echo "  3. sudo systemctl start f8-api"
 echo "  4. sudo systemctl start f8-web"
 echo "  5. dashboard: http://<server-ip>:5173  (API: http://<server-ip>:9002)"
 echo "  6. journalctl -u f8-screener -f        # per i log live"
+echo ""
+echo "Poll SEC: 09:00, 12:00 e 18:00 America/New_York (deploy/f8-poll.env)."
+echo "Il fuso del server non sposta questi orari. Controlla con: timedatectl"
 echo "  7. journalctl -u f8-api -f             # log API"
 echo "  8. journalctl -u f8-web -f             # log web/Vite"

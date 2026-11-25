@@ -114,11 +114,30 @@ def test_health_written_before_last_attempt_existed_still_reads(isolated_state):
     assert health.attempt_age_seconds(datetime(2026, 9, 12, 8, 5)) == 300
 
 
-def test_startup_clears_a_stale_error_streak():
-    notification_state.record_cycle_error("boom")
-    notification_state.record_startup()
+def test_startup_marks_liveness_and_keeps_the_last_failure():
+    """A restart must not hide a failed slot, or the reporter stays quiet."""
+    failed = datetime(2026, 9, 12, 9, 1)
+    notification_state.record_cycle_error("boom", now=failed)
+    notification_state.record_run_started(failed)
+    started = failed + timedelta(minutes=5)
+    notification_state.record_startup(now=started)
 
-    assert notification_state.read_health().consecutive_errors == 0
+    health = notification_state.read_health()
+    assert health.consecutive_errors == 1
+    assert health.last_attempt_kind == "error"
+    assert health.last_attempt_at == failed
+    assert health.run_started_at is None
+    assert health.alive_at == started
+    assert health.started_at == started
+
+
+def test_liveness_does_not_count_as_a_sec_cycle():
+    notification_state.record_cycle({"total": 1}, now=datetime(2026, 9, 14, 9, 5))
+    notification_state.record_liveness(datetime(2026, 9, 14, 11, 0))
+
+    health = notification_state.read_health()
+    assert health.last_cycle_at == datetime(2026, 9, 14, 9, 5)
+    assert health.alive_at == datetime(2026, 9, 14, 11, 0)
 
 
 def test_corrupt_health_file_reads_as_empty_rather_than_raising(isolated_state):

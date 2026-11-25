@@ -399,10 +399,14 @@ def build_compare_lanes(
 
 def build_compare_export(fund: str, section: str, **params: Any) -> dict[str, Any]:
     """Return the CSV rows + filename for a single diff section (new/closed/changes)."""
+    safe_section = section.lower()
+    if safe_section not in {"new_positions", "closed_positions", "share_changes", "top_movers"}:
+        # Reject before touching the database. An unknown section is a caller
+        # error, not a missing DuckDB.
+        raise ValueError(f"Unknown diff section: {section}")
     payload = build_fund_compare(**{"fund": fund, **{k: v for k, v in params.items() if k in {"old_accession", "new_accession"}}})
     diff = payload["diff"]
     safe_fund = "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in fund) or "fund"
-    safe_section = section.lower()
 
     if safe_section == "new_positions":
         formatted = payload["formatted_diff"]["new_positions"]

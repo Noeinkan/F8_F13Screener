@@ -185,9 +185,12 @@ class Storage:
         """
         with self._get_connection() as conn:
             cursor = conn.cursor()
+            # rowid breaks ties: CURRENT_TIMESTAMP is whole seconds, so a fast
+            # burst of inserts would otherwise leave the window order undefined
+            # and an older filing could stay inside it.
             cursor.execute("""
                 SELECT entry_id FROM seen_filings
-                ORDER BY processed_at DESC
+                ORDER BY processed_at DESC, rowid DESC
                 LIMIT ?
             """, (limit,))
 

@@ -201,12 +201,83 @@ def test_sec_outage_says_sec_is_unreachable_not_that_the_poller_died(reporter, s
     assert notification_state.was_sent("health-alarm-open") is True
 
 
-def test_a_short_sec_blip_does_not_alarm(reporter, sent):
-    notification_state.record_cycle({"total": 74}, now=NOW - timedelta(minutes=10))
-    notification_state.record_cycle_degraded({}, "SEC non raggiungibile", now=NOW - timedelta(minutes=2))
+def test_a_sec_pass_that_recovers_before_the_reporter_speaks_stays_quiet(reporter, sent):
+    """The latest finished pass is what counts. A blip that already recovered is not an outage."""
+    from zoneinfo import ZoneInfo
 
-    assert reporter.check_health(NOW) is False
+    ny = ZoneInfo("America/New_York")
+    notification_state.record_cycle_degraded(
+        {}, "SEC non raggiungibile", now=datetime(2026, 9, 14, 9, 2, tzinfo=ny)
+    )
+    notification_state.record_cycle({"total": 74}, now=datetime(2026, 9, 14, 9, 6, tzinfo=ny))
+
+    assert reporter.check_health(datetime(2026, 9, 14, 9, 10, tzinfo=ny)) is False
     assert sent == []
+
+
+def test_the_gap_between_scheduled_runs_is_not_a_dead_poller(reporter, sent):
+    """09:00 succeeded; at 11:00 the process is only waiting for 12:00."""
+    from zoneinfo import ZoneInfo
+
+    ny = ZoneInfo("America/New_York")
+    notification_state.record_cycle({"total": 74}, now=datetime(2026, 9, 14, 9, 6, tzinfo=ny))
+    now = datetime(2026, 9, 14, 11, 0, tzinfo=ny)
+    notification_state.record_liveness(now)
+
+    assert reporter.check_health(now) is False
+    assert sent == []
+
+
+def test_a_process_that_stops_heartbeating_between_runs_is_dead(reporter, sent):
+    from zoneinfo import ZoneInfo
+
+    ny = ZoneInfo("America/New_York")
+    last = datetime(2026, 9, 14, 9, 6, tzinfo=ny)
+    notification_state.record_cycle({"total": 74}, now=last)
+
+    assert reporter.check_health(datetime(2026, 9, 14, 11, 0, tzinfo=ny)) is True
+    assert "Screener silenzioso" in sent[0]
+    assert "stato di vita" in sent[0]
+
+
+def test_a_missed_slot_alarms_after_grace_even_if_the_process_is_alive(reporter, sent):
+    from zoneinfo import ZoneInfo
+
+    ny = ZoneInfo("America/New_York")
+    notification_state.record_cycle({"total": 1}, now=datetime(2026, 9, 13, 18, 5, tzinfo=ny))
+    now = datetime(2026, 9, 14, 10, 0, tzinfo=ny)
+    notification_state.record_liveness(now)
+
+    assert reporter.check_health(now) is True
+    assert "Corsa mancata" in sent[0]
+    assert "09:00" in sent[0]
+    assert "America/New_York" in sent[0]
+
+
+def test_a_slot_still_inside_grace_does_not_alarm(reporter, sent):
+    from zoneinfo import ZoneInfo
+
+    ny = ZoneInfo("America/New_York")
+    notification_state.record_cycle({"total": 1}, now=datetime(2026, 9, 13, 18, 5, tzinfo=ny))
+    now = datetime(2026, 9, 14, 9, 20, tzinfo=ny)
+    notification_state.record_liveness(now)
+
+    assert reporter.check_health(now) is False
+    assert sent == []
+
+
+def test_a_crashed_cycle_is_reported_and_not_called_a_dead_process(reporter, sent):
+    from zoneinfo import ZoneInfo
+
+    ny = ZoneInfo("America/New_York")
+    notification_state.record_cycle({"total": 1}, now=datetime(2026, 9, 13, 18, 5, tzinfo=ny))
+    notification_state.record_cycle_error("boom", now=datetime(2026, 9, 14, 9, 3, tzinfo=ny))
+    now = datetime(2026, 9, 14, 9, 20, tzinfo=ny)
+    notification_state.record_liveness(now)
+
+    assert reporter.check_health(now) is True
+    assert "Corsa fallita" in sent[0]
+    assert "Screener silenzioso" not in sent[0]
 
 
 def test_degraded_cycles_long_ago_still_read_as_a_silent_poller(reporter, sent):

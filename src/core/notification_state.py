@@ -1,13 +1,15 @@
 """
 State shared between the poller and the out-of-process reporter.
 
-The poller (``f8-screener``) runs continuously and knows what is happening; the
-reporter (``f8-heartbeat``, a systemd timer) runs every few minutes and is the
-only thing that can still speak when the poller is dead. They meet here, through
-three files under ``data/realtime/notifications``:
+The poller (``f8-screener``) stays up between three America/New_York runs and
+knows what is happening; the reporter (``f8-heartbeat``, a systemd timer) runs
+every few minutes and is the only thing that can still speak when the poller
+is dead. They meet here, through three files under ``data/realtime/notifications``:
 
-* ``health.json``   - the poller's proof of life. Written every cycle, read by
-  the reporter to decide whether the silence is a quiet quarter or a crash.
+* ``health.json``   - the poller's proof of life. A finished SEC cycle is
+  recorded here, and so is a liveness beat written while the process waits for
+  the next slot. The reporter uses the beat to tell a scheduled gap from a
+  crash, and the cycle to tell a quiet slot from a SEC outage.
 * ``queue/``        - one JSON file per alert waiting to be sent. A directory
   rather than a shared list so the two processes never contend: the poller only
   ever creates files, the reporter only ever reads and deletes them.
@@ -75,6 +77,25 @@ def _read_json(path: Path, default: Any) -> Any:
 # --------------------------------------------------------------------------- #
 
 
+def _on_timeline(left: datetime, right: datetime) -> tuple[datetime, datetime]:
+    """Comparable pair. A naive value adopts the other's zone; both naive stay naive."""
+    if left.tzinfo is None and right.tzinfo is not None:
+        left = left.replace(tzinfo=right.tzinfo)
+    elif right.tzinfo is None and left.tzinfo is not None:
+        right = right.replace(tzinfo=left.tzinfo)
+    return left, right
+
+
+def _newest(*moments: Optional[datetime]) -> Optional[datetime]:
+    present = [moment for moment in moments if moment is not None]
+    if not present:
+        return None
+    if any(moment.tzinfo is not None for moment in present) and any(moment.tzinfo is None for moment in present):
+        anchor = next(moment.tzinfo for moment in present if moment.tzinfo is not None)
+        present = [moment if moment.tzinfo else moment.replace(tzinfo=anchor) for moment in present]
+    return max(present)
+
+
 @dataclass
 class Health:
     """What the reporter needs to judge whether the poller is alive and well."""
@@ -86,25 +107,32 @@ class Health:
     consecutive_errors: int = 0
     last_error: Optional[str] = None
     daily: Dict[str, Dict[str, int]] = field(default_factory=dict)
-    # Last cycle that reached the end, healthy or degraded. Newer than
-    # ``last_cycle_at`` means the poller is alive but SEC is not answering.
+    # Last cycle that reached the end, healthy, degraded, or raised.
+    # Newer than ``last_cycle_at`` means the poller ran but the read was not healthy.
     last_attempt_at: Optional[datetime] = None
+    # "ok", "degraded" (SEC unread), or "error" (the cycle raised).
+    last_attempt_kind: Optional[str] = None
+    # Rewritten on a timer while the process waits for the next slot. This, not
+    # ``last_cycle_at``, is how the reporter tells a scheduled gap from a crash.
+    alive_at: Optional[datetime] = None
+    # Set when a cycle starts and cleared when it finishes. A recent value means
+    # the slot is in progress, not missed.
+    run_started_at: Optional[datetime] = None
 
     def age_seconds(self, now: Optional[datetime] = None) -> Optional[float]:
         """Seconds since the last healthy cycle, or ``None`` if none ever completed."""
         if self.last_cycle_at is None:
             return None
-        return ((now or datetime.now()) - self.last_cycle_at).total_seconds()
+        later, earlier = _on_timeline(now or datetime.now(), self.last_cycle_at)
+        return (later - earlier).total_seconds()
 
     def attempt_age_seconds(self, now: Optional[datetime] = None) -> Optional[float]:
         """Seconds since the poller last finished a cycle of any kind."""
-        latest = max(
-            (moment for moment in (self.last_attempt_at, self.last_cycle_at) if moment),
-            default=None,
-        )
+        latest = _newest(self.last_attempt_at, self.last_cycle_at)
         if latest is None:
             return None
-        return ((now or datetime.now()) - latest).total_seconds()
+        later, earlier = _on_timeline(now or datetime.now(), latest)
+        return (later - earlier).total_seconds()
 
     def totals_for(self, day: str) -> Dict[str, int]:
         return self.daily.get(day, {})
@@ -131,16 +159,26 @@ def read_health() -> Health:
         last_error=raw.get('last_error'),
         daily=raw.get('daily') or {},
         last_attempt_at=_parse_dt(raw.get('last_attempt_at')),
+        last_attempt_kind=raw.get('last_attempt_kind'),
+        alive_at=_parse_dt(raw.get('alive_at')),
+        run_started_at=_parse_dt(raw.get('run_started_at')),
     )
+
+
+def _iso(moment: Optional[datetime]) -> Optional[str]:
+    return moment.isoformat() if moment else None
 
 
 def _write_health(health: Health) -> None:
     _atomic_write_json(
         NOTIFY_HEALTH_FILE,
         {
-            'started_at': health.started_at.isoformat() if health.started_at else None,
-            'last_cycle_at': health.last_cycle_at.isoformat() if health.last_cycle_at else None,
-            'last_attempt_at': health.last_attempt_at.isoformat() if health.last_attempt_at else None,
+            'started_at': _iso(health.started_at),
+            'last_cycle_at': _iso(health.last_cycle_at),
+            'last_attempt_at': _iso(health.last_attempt_at),
+            'last_attempt_kind': health.last_attempt_kind,
+            'alive_at': _iso(health.alive_at),
+            'run_started_at': _iso(health.run_started_at),
             'last_cycle_stats': health.last_cycle_stats,
             'consecutive_errors': health.consecutive_errors,
             'last_error': health.last_error,
@@ -168,35 +206,74 @@ def _add_daily(health: Health, now: datetime, stats: Dict[str, int], counter: st
         health.daily.pop(stale, None)
 
 
+def _touch_alive(health: Health, now: datetime) -> None:
+    health.alive_at = now
+    health.run_started_at = None
+
+
 def record_startup(now: Optional[datetime] = None) -> None:
-    """Note that the poller has just started. Clears any stale error streak."""
+    """The scheduler process has started.
+
+    Refreshes liveness and drops a run-in-progress marker left by a cycle that
+    was killed mid-flight. The last attempt's outcome stays: a restart must not
+    hide a failed SEC pass, or the reporter stays quiet until the next slot.
+    """
     now = now or datetime.now()
     health = read_health()
     health.started_at = now
-    health.consecutive_errors = 0
-    health.last_error = None
+    health.alive_at = now
+    health.run_started_at = None
+    _write_health(health)
+
+
+def record_liveness(now: Optional[datetime] = None) -> None:
+    """The process is awake between SEC runs. Not a cycle and not an attempt."""
+    now = now or datetime.now()
+    health = read_health()
+    health.alive_at = now
+    if health.started_at is None:
+        health.started_at = now
+    _write_health(health)
+
+
+def record_run_started(now: Optional[datetime] = None) -> None:
+    """A SEC pass has begun. While this is fresh the slot is in progress."""
+    now = now or datetime.now()
+    health = read_health()
+    health.run_started_at = now
+    health.alive_at = now
     _write_health(health)
 
 
 def record_cycle(stats: Dict[str, int], now: Optional[datetime] = None) -> None:
-    """Record a completed polling cycle - the poller's heartbeat."""
+    """Record a completed healthy polling cycle."""
     now = now or datetime.now()
     health = read_health()
     health.last_cycle_at = now
     health.last_attempt_at = now
+    health.last_attempt_kind = 'ok'
     health.last_cycle_stats = dict(stats or {})
     health.consecutive_errors = 0
     health.last_error = None
+    _touch_alive(health, now)
     _add_daily(health, now, stats, 'cycles')
     _write_health(health)
 
 
 def record_cycle_error(message: str, now: Optional[datetime] = None) -> None:
-    """Record a cycle that raised. Consecutive failures are what trigger an alarm."""
+    """Record a cycle that raised.
+
+    The attempt timestamp consumes the slot, so the scheduler waits for the
+    next one instead of retrying in a loop. ``last_cycle_at`` is left alone:
+    a crash is not proof that SEC had nothing new.
+    """
     now = now or datetime.now()
     health = read_health()
+    health.last_attempt_at = now
+    health.last_attempt_kind = 'error'
     health.consecutive_errors += 1
     health.last_error = f"{now.isoformat(timespec='seconds')} - {message}"[:500]
+    _touch_alive(health, now)
     _write_health(health)
 
 
@@ -207,17 +284,19 @@ def record_cycle_degraded(
 ) -> None:
     """Record a cycle that ran to the end but could not read SEC for most funds.
 
-    It is *not* a heartbeat: ``last_cycle_at`` stays where the last healthy
+    It is *not* a healthy cycle: ``last_cycle_at`` stays where the last healthy
     cycle left it, so a blocked or down SEC cannot pass for a quiet day. It
-    does prove the process is alive (``last_attempt_at``), which lets the
-    reporter say "SEC unreachable" instead of "poller dead".
+    does prove the process ran (``last_attempt_at``), which lets the reporter
+    say "SEC unreachable" instead of "poller dead".
     """
     now = now or datetime.now()
     health = read_health()
     health.last_attempt_at = now
+    health.last_attempt_kind = 'degraded'
     health.last_cycle_stats = dict(stats or {})
     health.consecutive_errors += 1
     health.last_error = f"{now.isoformat(timespec='seconds')} - {reason}"[:500]
+    _touch_alive(health, now)
     _add_daily(health, now, stats, 'degraded_cycles')
     _write_health(health)
 

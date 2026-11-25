@@ -214,7 +214,7 @@ if [ "$REBUILD_DB" = true ]; then
     echo "→ Export CSV dashboard in data/exports..."
     "${APP_DIR}/venv/bin/python" -m src.cli.process_historical_13f export --export-scope both --output-dir data/exports
 fi
-sed -i 's/\r$//' deploy/f8-screener.service deploy/f8-api.service deploy/f8-web.service deploy/f8-heartbeat.service deploy/f8-heartbeat.timer
+sed -i 's/\r$//' deploy/f8-screener.service deploy/f8-api.service deploy/f8-web.service deploy/f8-heartbeat.service deploy/f8-heartbeat.timer deploy/f8-poll.env
 cp deploy/f8-screener.service /etc/systemd/system/
 cp deploy/f8-api.service /etc/systemd/system/
 cp deploy/f8-web.service /etc/systemd/system/
@@ -249,6 +249,8 @@ REMOTE
 
 echo "✓ Deploy completato"
 echo "   Commit: $LOCAL_COMMIT"
+echo "   Poll schedule: 09:00, 12:00, 18:00 America/New_York (deploy/f8-poll.env)"
+echo "   Host timezone is not the poll clock: ssh $VPS timedatectl"
 echo "   Log live: ssh $VPS 'journalctl -u f8-screener -f'"
 echo "   API log: ssh $VPS 'journalctl -u f8-api -f'"
 echo "   Web log: ssh $VPS 'journalctl -u f8-web -f'"

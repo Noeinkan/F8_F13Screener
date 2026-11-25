@@ -122,6 +122,21 @@ Required values:
 - `TELEGRAM_CHAT_ID`
 - `SEC_USER_AGENT` (must include a real contact email to satisfy SEC requirements)
 
+## Poll schedule
+
+The SEC poller (`python -m src.main alerts`, systemd unit `f8-screener`) runs
+three times a day at **09:00, 12:00 and 18:00 America/New_York**. Those are
+US Eastern wall times: EST (UTC−5) in winter and EDT (UTC−4) in summer. The
+server's own timezone does not move them.
+
+Change the times in `deploy/f8-poll.env` (`F13F_POLL_TIMES`,
+`F13F_POLL_TIMEZONE`), then restart `f8-screener`. The same file feeds the
+heartbeat reporter, so a gap between runs is not reported as a dead poller.
+`F13F_POLL_INTERVAL_SECONDS` is ignored.
+
+Host clock check, deploy commands, and what is slower than the old 120-second
+loop: [docs/POLL_SCHEDULE.md](docs/POLL_SCHEDULE.md).
+
 ## Data Locations
 
 - Main app data: `data/`
@@ -175,7 +190,7 @@ After a forced history rewrite, GitHub retains unreachable objects for ~14 days.
 ## Project Layout (High Value)
 
 - `src/main.py`: unified command entrypoint (`dashboard`, `alerts`)
-- `src/cli/main.py`: realtime polling + Telegram integration
+- `src/cli/main.py`: scheduled SEC poller (09:00, 12:00, 18:00 America/New_York) and Telegram integration
 - `src/cli/process_historical_13f.py`: historical pipeline + dashboard DB refresh
 - `src/core/sec_client.py`: SEC feed/submissions access and ID extraction
 - `src/core/parser.py`: information table parsing

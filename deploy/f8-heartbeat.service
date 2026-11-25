@@ -18,6 +18,9 @@ Environment=PYTHONUNBUFFERED=1
 Environment=PYTHONPATH=/opt/F8_F13Screener
 # Deep links in every alert point at the public dashboard, not at localhost.
 Environment=F13F_DASHBOARD_BASE_URL=https://13f.noeinsolutions.com
+# Same schedule file as f8-screener. The reporter must know the slots, or a
+# healthy gap between 18:00 and 09:00 looks like a dead poller.
+EnvironmentFile=-/opt/F8_F13Screener/deploy/f8-poll.env
 ExecStart=/opt/F8_F13Screener/venv/bin/python -m src.cli.notify_reporter
 StandardOutput=journal
 StandardError=journal

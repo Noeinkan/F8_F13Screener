@@ -124,7 +124,8 @@ def test_demo_routes_are_absent_without_the_env_var(normal_client):
 def test_normal_mode_does_not_gate_the_api(normal_client):
     assert normal_client.get("/api/health").status_code == 200
     # An ordinary analytics route answers without any cookie at all.
-    assert normal_client.get("/api/db/state").status_code in {200, 500}
+    # 503 is "dashboard DB not on this machine", not the demo gate.
+    assert normal_client.get("/api/db/state").status_code in {200, 500, 503}
 
 
 def test_demo_mode_refuses_to_start_without_a_secret(monkeypatch):

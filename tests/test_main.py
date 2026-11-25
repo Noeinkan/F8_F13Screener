@@ -262,11 +262,11 @@ def _cycle_processor(funds, monkeypatch, bootstrapped=True):
 
     recorded = {}
     monkeypatch.setattr("src.cli.main.notification_state.record_cycle",
-                        lambda totals: recorded.update(healthy=totals))
+                        lambda totals, now=None: recorded.update(healthy=totals))
     monkeypatch.setattr("src.cli.main.notification_state.record_cycle_degraded",
-                        lambda totals, reason: recorded.update(degraded=totals, reason=reason))
+                        lambda totals, reason, now=None: recorded.update(degraded=totals, reason=reason))
     monkeypatch.setattr("src.cli.main.notification_state.record_cycle_error",
-                        lambda message: recorded.update(error=message))
+                        lambda message, now=None: recorded.update(error=message))
     return processor, storage, recorded
 
 

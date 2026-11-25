@@ -3,9 +3,12 @@ Description=F8 F13 Screener — run the periodic Telegram reporter every 10 minu
 Requires=f8-heartbeat.service
 
 [Timer]
-# Ten minutes is chosen for the health alarm, not for the digest: with
-# F13F_HEALTH_STALE_MINUTES at 30, a dead poller is reported within ~10 minutes
-# of crossing the threshold. The digest has its own age rule
+# Ten minutes is how quickly a real failure is noticed, not how often SEC is
+# polled. The poller runs at 09:00, 12:00 and 18:00 America/New_York and
+# rewrites health.json while it waits (F13F_LIVENESS_INTERVAL_SECONDS).
+# F13F_HEALTH_STALE_MINUTES is "the sleeper stopped heartbeating", not "no SEC
+# cycle in 30 minutes". A slot that never runs is reported after
+# F13F_POLL_GRACE_MINUTES. The digest has its own age rule
 # (F13F_DIGEST_MIN_AGE_MINUTES), so running often does not mean sending often.
 OnBootSec=5min
 OnUnitActiveSec=10min

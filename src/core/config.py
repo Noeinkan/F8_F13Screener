@@ -1,6 +1,7 @@
 """
 Centralized configuration management for 13F Alert System
 """
+import logging
 import os
 from pathlib import Path
 from typing import Dict, Optional
@@ -12,6 +13,13 @@ from src.core.paths import (
     LOGS_DIR,
     HOLDINGS_DB_FILE,
 )
+from src.core.poll_schedule import (
+    DEFAULT_POLL_TIMES,
+    DEFAULT_POLL_TIMEZONE,
+    PollSchedule,
+)
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -28,8 +36,16 @@ class Config:
     # RSS Feed
     rss_url: str = 'https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=13F-HR&count=100&output=atom'
 
-    # Polling intervals (seconds)
-    poll_interval: int = 900  # 15 minutes for production
+    # Three SEC passes a day, as wall-clock times in poll_timezone.
+    # America/New_York keeps 09:00 / 12:00 / 18:00 on US Eastern Time across
+    # EST and EDT. The server's local timezone is not consulted.
+    poll_times: str = DEFAULT_POLL_TIMES
+    poll_timezone: str = DEFAULT_POLL_TIMEZONE
+    # How long after a slot starts before a missing run is an alarm.
+    poll_grace_minutes: int = 45
+    # How often the waiting process rewrites health.json. Must be shorter
+    # than health_stale_minutes or the gap between runs looks like a crash.
+    liveness_interval_seconds: int = 300
 
     # Retry configuration
     max_retries: int = 3
@@ -140,11 +156,27 @@ class Config:
             except ValueError:
                 return default
 
+        if os.getenv('F13F_POLL_INTERVAL_SECONDS'):
+            logger.warning(
+                "F13F_POLL_INTERVAL_SECONDS is ignored. The poller runs at "
+                "F13F_POLL_TIMES in F13F_POLL_TIMEZONE (default %s %s).",
+                DEFAULT_POLL_TIMES,
+                DEFAULT_POLL_TIMEZONE,
+            )
+
+        schedule = PollSchedule.parse(
+            os.getenv('F13F_POLL_TIMES') or DEFAULT_POLL_TIMES,
+            os.getenv('F13F_POLL_TIMEZONE') or DEFAULT_POLL_TIMEZONE,
+        )
+
         return cls(
             telegram_bot_token=bot_token,
             telegram_chat_id=chat_id,
             sec_user_agent=user_agent or 'YourName yourname@email.com',
-            poll_interval=_env_int('F13F_POLL_INTERVAL_SECONDS', 120),
+            poll_times=schedule.label(),
+            poll_timezone=schedule.timezone_name,
+            poll_grace_minutes=_env_int('F13F_POLL_GRACE_MINUTES', 45),
+            liveness_interval_seconds=_env_int('F13F_LIVENESS_INTERVAL_SECONDS', 300),
             auto_launch_viewer=_env_bool('F13F_AUTO_LAUNCH_VIEWER', True),
             enable_filtered_daily_summary=_env_bool('F13F_ENABLE_FILTERED_DAILY_SUMMARY', False),
             submissions_recent_limit=_env_int('F13F_SUBMISSIONS_RECENT_LIMIT', 10),
@@ -188,3 +220,22 @@ class Config:
 
         if self.sec_user_agent == 'YourName yourname@email.com':
             raise ValueError("WARNING: Configura USER_AGENT con il tuo email!")
+
+        # Fail at startup rather than polling on a zone or cadence the operator
+        # did not mean. The same check runs in the reporter.
+        self.poll_schedule()
+        if self.poll_grace_minutes < 0:
+            raise ValueError("F13F_POLL_GRACE_MINUTES non può essere negativo")
+        if self.liveness_interval_seconds <= 0:
+            raise ValueError("F13F_LIVENESS_INTERVAL_SECONDS deve essere positivo")
+        stale_seconds = self.health_stale_minutes * 60
+        if stale_seconds <= 0 or self.liveness_interval_seconds >= stale_seconds:
+            raise ValueError(
+                "F13F_LIVENESS_INTERVAL_SECONDS deve essere minore di "
+                "F13F_HEALTH_STALE_MINUTES * 60, altrimenti l'attesa tra una "
+                "corsa e l'altra sembra un poller morto"
+            )
+
+    def poll_schedule(self) -> PollSchedule:
+        """The parsed New York (or overridden) run times."""
+        return PollSchedule.parse(self.poll_times, self.poll_timezone)

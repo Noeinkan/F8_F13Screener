@@ -4,7 +4,7 @@ Use this file first when you need a fast mental model of the repo.
 
 ## What This Project Does
 
-SEC 13F screener for tracked hedge funds. It polls SEC EDGAR, parses Information Tables, stores holdings, sends Telegram alerts, and serves a local React + FastAPI dashboard (legacy Streamlit remains available).
+SEC 13F screener for tracked hedge funds. It polls SEC EDGAR at 09:00, 12:00 and 18:00 America/New_York, parses Information Tables, stores holdings, sends Telegram alerts, and serves a local React + FastAPI dashboard (legacy Streamlit remains available). Schedule detail: [docs/POLL_SCHEDULE.md](docs/POLL_SCHEDULE.md).
 
 ## Read First
 

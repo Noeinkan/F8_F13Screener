@@ -10,7 +10,8 @@ import sys
 import os
 import subprocess
 from logging.handlers import RotatingFileHandler
-from datetime import date, datetime
+from datetime import date, datetime, tzinfo
+from zoneinfo import ZoneInfo
 from pathlib import Path
 from typing import Optional
 
@@ -18,6 +19,7 @@ from typing import Optional
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
 
 from src.core import filing_calendar, notification_state
+from src.core.poll_schedule import DEFAULT_POLL_TIMEZONE
 from src.core.config import Config
 from src.core.dashboard_storage import DashboardStorage
 from src.core.sec_client import SECClient, SECFetchError
@@ -243,17 +245,32 @@ class FilingProcessor:
 
         return True
 
+    def _now(self) -> datetime:
+        """Current time in the poll schedule's zone, not the server's zone.
+
+        Tests build a processor without a real ``Config``. Those fall back to
+        America/New_York, the same default the service uses.
+        """
+        zone = None
+        getter = getattr(getattr(self, "config", None), "poll_schedule", None)
+        if callable(getter):
+            zone = getattr(getter(), "zone", None)
+        if not isinstance(zone, tzinfo):
+            zone = ZoneInfo(DEFAULT_POLL_TIMEZONE)
+        return datetime.now(zone)
+
     def process_filings_cycle(self):
         """Primary filings cycle: submissions endpoint first, Atom feed fallback second.
 
-        Records the cycle in the shared health file on the way out. That file is
-        the poller's only proof of life: the out-of-process reporter reads it to
-        tell a quiet quarter apart from a crashed process.
+        Records the cycle in the shared health file on the way out. The
+        out-of-process reporter reads that file to tell a scheduled gap, a SEC
+        outage, and a crashed process apart.
         """
         totals = {
             'total': 0, 'matched': 0, 'sent': 0, 'filtered': 0, 'failed': 0,
             'errors': 0, 'fetch_failed': 0,
         }
+        finished_at = None
 
         try:
             submissions_stats = self.process_submissions()
@@ -268,17 +285,18 @@ class FilingProcessor:
                 totals['failed'] += stats.get('failed', 0)
                 totals['errors'] += stats.get('errors', 0)
                 totals['fetch_failed'] += stats.get('fetch_failed', 0)
+            finished_at = self._now()
         except Exception as e:
-            notification_state.record_cycle_error(str(e))
+            notification_state.record_cycle_error(str(e), now=self._now())
             raise
 
         outage = self._sec_outage_reason(submissions_stats)
         if outage:
             # Not a heartbeat: "no filings" is only trustworthy when SEC answered.
             self.logger.error("Ciclo degradato: %s", outage)
-            notification_state.record_cycle_degraded(totals, outage)
+            notification_state.record_cycle_degraded(totals, outage, now=finished_at)
         else:
-            notification_state.record_cycle(totals)
+            notification_state.record_cycle(totals, now=finished_at)
 
     # A cycle where at least this share of funds could not be read is recorded
     # as degraded, not healthy.
@@ -362,7 +380,7 @@ class FilingProcessor:
                 'report_date': report_date,
                 'holdings_saved': holdings_saved,
                 'portfolio_diff': portfolio_diff,
-                'queued_at': datetime.now().isoformat(timespec='seconds'),
+                'queued_at': self._now().isoformat(timespec='seconds'),
             },
         )
         self.logger.info("Alert accodato per il digest: %s", fund_name)
@@ -371,7 +389,10 @@ class FilingProcessor:
     def process_submissions(self):
         """Process recent filings discovered via SEC submissions endpoint."""
         self.logger.info("\n%s", "=" * 60)
-        self.logger.info("Controllo submissions alle %s", datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
+        self.logger.info(
+            "Controllo submissions alle %s",
+            self._now().strftime('%Y-%m-%d %H:%M:%S %Z'),
+        )
 
         bootstrap_mode = not self.runtime_state.get('submissions_bootstrapped', False)
         if bootstrap_mode:
@@ -595,7 +616,10 @@ class FilingProcessor:
     def process_feed_fallback(self):
         """Process the current RSS feed as fallback/secondary monitoring."""
         self.logger.info(f"\n{'='*60}")
-        self.logger.info(f"Controllo feed fallback alle {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+        self.logger.info(
+            "Controllo feed fallback alle %s",
+            self._now().strftime('%Y-%m-%d %H:%M:%S %Z'),
+        )
 
         try:
             feed = self.sec_client.fetch_13f_feed(self.config.rss_url)
@@ -916,6 +940,49 @@ class FilingProcessor:
                 self.logger.error(f"✗ Fallito invio daily summary per {date}")
 
 
+def _liveness_interval_seconds(config: Config) -> float:
+    """Beat interval that cannot outrun the dead-poller threshold."""
+    stale_seconds = max(60, config.health_stale_minutes * 60)
+    requested = config.liveness_interval_seconds
+    if requested <= 0 or requested >= stale_seconds:
+        return float(max(60, stale_seconds // 3))
+    return float(requested)
+
+
+def _wait_for_slot(target: datetime, pause_event, check_now_event, schedule, liveness_s: float) -> str:
+    """Block until ``target``, /start, or /stop.
+
+    Wakes often enough to notice Telegram commands, and rewrites health.json
+    often enough that the reporter does not treat the wait as a crash.
+    """
+    last_beat: datetime | None = None
+    while True:
+        if pause_event.is_set():
+            return "paused"
+        if check_now_event.is_set():
+            return "forced"
+        now = datetime.now(schedule.zone)
+        if last_beat is None or (now - last_beat).total_seconds() >= liveness_s:
+            notification_state.record_liveness(now)
+            last_beat = now
+        remaining = (target - now).total_seconds()
+        if remaining <= 0:
+            return "due"
+        if check_now_event.wait(timeout=min(30.0, remaining)):
+            return "forced"
+
+
+def _wait_while_paused(pause_event, check_now_event, schedule, liveness_s: float) -> None:
+    """Stay quiet without looking dead. /start clears the pause."""
+    last_beat: datetime | None = None
+    while pause_event.is_set():
+        now = datetime.now(schedule.zone)
+        if last_beat is None or (now - last_beat).total_seconds() >= liveness_s:
+            notification_state.record_liveness(now)
+            last_beat = now
+        check_now_event.wait(timeout=min(30.0, liveness_s))
+
+
 def main():
     """Main entry point"""
     # Load configuration
@@ -928,9 +995,15 @@ def main():
 
     # Setup logging
     logger = setup_logging(config.log_file)
+    schedule = config.poll_schedule()
+    liveness_s = _liveness_interval_seconds(config)
 
     logger.info("=== Avvio 13F Alert System v3.0 (Refactored) ===")
-    logger.info(f"Intervallo polling: {config.poll_interval}s ({config.poll_interval/60} minuti)")
+    logger.info(
+        "Corse SEC: %s (%s). Il fuso del server non sposta questi orari.",
+        schedule.label(),
+        schedule.timezone_name,
+    )
     logger.info(
         "Submissions watcher: ultimi %s filing per CIK | delay %.2fs | atom fallback %s",
         config.submissions_recent_limit,
@@ -958,7 +1031,7 @@ def main():
 
     # Create processor
     processor = FilingProcessor(config)
-    notification_state.record_startup()
+    notification_state.record_startup(datetime.now(schedule.zone))
 
     # Shared state for command handler
     pause_event = threading.Event()       # set = polling paused
@@ -975,36 +1048,48 @@ def main():
     )
     cmd_handler.start()
 
-    # Main loop
-    last_summary_date = datetime.now().date()
+    # Main loop. One SEC pass per scheduled slot; between slots the process
+    # stays up, heartbeats, and sleeps. /start sets check_now_event.
+    last_summary_date = datetime.now(schedule.zone).date()
 
     try:
         while True:
-            # Honor /stop command: sleep briefly then re-check
             if pause_event.is_set():
-                time.sleep(30)
+                _wait_while_paused(pause_event, check_now_event, schedule, liveness_s)
                 continue
 
-            current_date = datetime.now().date()
+            now = datetime.now(schedule.zone)
+            forced = check_now_event.is_set()
+            if forced:
+                check_now_event.clear()
 
-            # Check if new day
+            health = notification_state.read_health()
+            due = forced or schedule.should_poll_now(
+                now, health.last_cycle_at, health.last_attempt_at
+            )
+            if not due:
+                target = schedule.next_slot(now)
+                logger.info("Prossima corsa: %s", target.strftime("%Y-%m-%d %H:%M %Z"))
+                _wait_for_slot(target, pause_event, check_now_event, schedule, liveness_s)
+                continue
+
+            current_date = datetime.now(schedule.zone).date()
             if current_date > last_summary_date:
                 if config.enable_filtered_daily_summary:
                     processor.send_daily_summaries()
-
                 last_summary_date = current_date
-
-                # Cleanup old filings (keep 90 days)
                 processor.storage.cleanup_old_filings(days=90)
 
-            # Process feed
-            processor.process_filings_cycle()
-            last_check_ref[0] = datetime.now()
-
-            # Wait for next cycle (wakes early if /start is sent)
-            logger.info(f"Prossimo controllo tra {config.poll_interval/60} minuti")
-            check_now_event.wait(timeout=config.poll_interval)
-            check_now_event.clear()
+            started = datetime.now(schedule.zone)
+            logger.info("Avvio corsa SEC (%s)", started.strftime("%Y-%m-%d %H:%M %Z"))
+            notification_state.record_run_started(started)
+            try:
+                processor.process_filings_cycle()
+            except Exception:
+                logger.exception(
+                    "Ciclo SEC fallito; nessun retry prima della prossima corsa"
+                )
+            last_check_ref[0] = datetime.now(schedule.zone)
 
     except KeyboardInterrupt:
         logger.info("\nArresto programma richiesto dall'utente")

@@ -14,7 +14,7 @@ SEC 13F screener: poll SEC EDGAR RSS, filter tracked hedge funds by CIK, parse I
 # Install deps
 rtk pip install -r requirements.txt
 
-# Main poller
+# Scheduled SEC poller (09:00, 12:00, 18:00 America/New_York)
 rtk python -m src.main alerts
 
 # Dashboard (canonical — React + FastAPI)
@@ -107,6 +107,16 @@ If the DuckDB is stale or missing, rebuild with `rtk python -m src.cli.process_h
 Dashboard analytics read from `src/core/data/13f_dashboard.duckdb` (DuckDB).
 API layer lives in `src/api/`; React UI in `frontend/`.
 
+## Poll schedule
+
+`f8-screener` does not loop every 120 seconds. It stays running and queries SEC
+at **09:00, 12:00 and 18:00 America/New_York**, including across EST/EDT.
+`deploy/f8-poll.env` is the switch (`F13F_POLL_TIMES`, `F13F_POLL_TIMEZONE`)
+and is loaded by both `f8-screener` and `f8-heartbeat`. The host timezone
+(`timedatectl`, often UTC on a stock Hetzner image) does not move those
+clocks; do not rewrite 09:00/12:00/18:00 to compensate. Behaviour differences
+and the server commands: [docs/POLL_SCHEDULE.md](docs/POLL_SCHEDULE.md).
+
 ## Notifications
 
 Telegram is the only channel. Two processes send:
@@ -126,8 +136,12 @@ Telegram is the only channel. Two processes send:
   links as inline text instead of dropping the message.
 
 The reporter runs out of process on purpose: a poller cannot report its own
-death. If `f8-screener` crashes or hangs, the timer still fires, sees no fresh
-cycle in `health.json`, and raises the alarm.
+death. If `f8-screener` crashes or hangs, the timer still fires. The poller
+rewrites `health.json` while it waits for the next New York slot
+(`F13F_LIVENESS_INTERVAL_SECONDS`, default 5 min). The alarm fires when that
+beat is older than `F13F_HEALTH_STALE_MINUTES` (default 30), or when a slot
+has no finished run after `F13F_POLL_GRACE_MINUTES` (default 45). The hours
+between 18:00 and 09:00 are not, by themselves, an alarm.
 
 During a filing wave (`filing_calendar.active_window()`, default deadline −2d to
 +7d) alerts are queued to `data/realtime/notifications/queue/` and folded into a
@@ -143,10 +157,15 @@ systemctl list-timers f8-heartbeat.timer
 journalctl -u f8-heartbeat -f
 ```
 
-Tuning is all env vars on `f8-heartbeat.service` (`F13F_HEARTBEAT_HOUR`,
-`F13F_HEALTH_STALE_MINUTES`, `F13F_DIGEST_MIN_AGE_MINUTES`,
-`F13F_DIGEST_MAX_PENDING`, `F13F_REMINDER_DAYS_BEFORE`,
-`F13F_DASHBOARD_BASE_URL`). See `src/core/config.py` for defaults.
+Tuning is env vars. The shared schedule lives in `deploy/f8-poll.env`
+(`F13F_POLL_TIMES`, `F13F_POLL_TIMEZONE`, `F13F_POLL_GRACE_MINUTES`,
+`F13F_LIVENESS_INTERVAL_SECONDS`, `F13F_HEALTH_STALE_MINUTES`,
+`F13F_HEARTBEAT_HOUR`). `F13F_HEARTBEAT_HOUR` is a wall hour in
+`F13F_POLL_TIMEZONE` (default 08:00 New York), not the server's local hour.
+Digest and reminder knobs stay on `f8-heartbeat.service`
+(`F13F_DIGEST_MIN_AGE_MINUTES`, `F13F_DIGEST_MAX_PENDING`,
+`F13F_REMINDER_DAYS_BEFORE`, `F13F_DASHBOARD_BASE_URL`). See `src/core/config.py`
+for defaults. `F13F_POLL_INTERVAL_SECONDS` is ignored.
 
 ## Public demo
 
@@ -172,7 +191,8 @@ how to refresh the snapshot: [docs/DEMO.md](docs/DEMO.md). Deployed with
 
 ## High-Value Files
 
-- `src/cli/main.py`: real-time polling loop.
+- `src/cli/main.py`: scheduled SEC poller and Telegram integration.
+- `src/core/poll_schedule.py`: America/New_York slot clock and the alive/missed/dead judgment.
 - `src/cli/process_historical_13f.py`: historical catalog/holdings pipeline and dashboard DB refresh.
 - `src/core/sec_client.py`: RSS + filing URL / accession / CIK extraction.
 - `src/core/parser.py`: Information Table parsing; XML first, HTML fallback.
@@ -182,7 +202,8 @@ how to refresh the snapshot: [docs/DEMO.md](docs/DEMO.md). Deployed with
 - `frontend/`: React + Vite dashboard UI.
 - `src/web/dashboard.py`: legacy Streamlit dashboard (no longer deployed on the Hetzner VPS; opt-in only locally via `python -m src.main dashboard-streamlit`).
 - `deploy/f8-api.service`, `deploy/f8-web.service`: systemd units for the FastAPI API (port 9002 on Hetzner) and the Vite/React web UI (port 5173).
-- `deploy/f8-screener.service`: systemd unit for the realtime poller.
+- `deploy/f8-poll.env`: the three run times, shared by the poller and the reporter.
+- `deploy/f8-screener.service`: long-running scheduler (stays up between the three New York runs).
 - `deploy/f8-heartbeat.service` + `.timer`: the periodic reporter, every 10 min.
 - `src/core/filing_calendar.py`: quarterly deadlines; decides when to batch.
 - `src/core/report_builder.py`: the text of every message (pure, no I/O).

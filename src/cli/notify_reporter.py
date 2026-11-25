@@ -3,9 +3,13 @@ The periodic reporter: everything Telegram says that is not a single filing.
 
 Runs out of process, on a timer (``f8-heartbeat.timer`` on the VPS), rather than
 inside the poller. That separation is the whole point: a poller cannot report
-its own death. If ``f8-screener`` crashes, hangs, or is killed mid-cycle, this
-process is still scheduled, still reads the health file, sees that no cycle has
-completed, and says so.
+its own death. If ``f8-screener`` crashes, hangs, or is killed, this process is
+still scheduled, still reads the health file, and says so.
+
+The poller no longer completes a cycle every couple of minutes. It runs at the
+times in ``F13F_POLL_TIMES`` (default 09:00, 12:00, 18:00 America/New_York) and
+heartbeats while it waits. A quiet gap between those times is not an alarm. A
+missing liveness beat is.
 
 Each run does up to five things, in order, each guarded so nothing is ever sent
 twice:
@@ -26,11 +30,12 @@ run that follows still sends everything.
 import argparse
 import logging
 import sys
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import List, Optional, Sequence
 
 from src.core import filing_calendar, notification_state, report_builder
 from src.core.config import Config
+from src.core.poll_schedule import PollerView, Verdict, judge_poller
 from src.core.filing_calendar import FilingPeriod
 from src.core.notifier import TelegramNotifier
 from src.core.storage import Storage
@@ -148,56 +153,99 @@ class Reporter:
 
     # -- 2. health --------------------------------------------------------- #
 
+    def _age_seconds(self, now: datetime, moment: Optional[datetime]) -> Optional[float]:
+        if moment is None:
+            return None
+        schedule = self.config.poll_schedule()
+        return (schedule.to_zone(now) - schedule.to_zone(moment)).total_seconds()
+
     def check_health(self, now: datetime) -> bool:
-        """Alarm when the poller stops completing cycles; clear when it resumes."""
+        """Alarm when the poller is dead or missed a slot; stay quiet between runs.
+
+        A healthy wait of several hours is the schedule, not a crash. The
+        process rewrites ``alive_at`` while it sleeps. That beat going stale
+        is the dead-poller alarm. A slot with no finished run after the grace
+        period is a missed run, even if the process is still heartbeating.
+        """
         health = notification_state.read_health()
-        age = health.age_seconds(now)
-        threshold = self.config.health_stale_minutes * 60
+        schedule = self.config.poll_schedule()
+        verdict, slot = judge_poller(
+            PollerView(
+                alive_at=health.alive_at,
+                last_cycle_at=health.last_cycle_at,
+                last_attempt_at=health.last_attempt_at,
+                run_started_at=health.run_started_at,
+                consecutive_errors=health.consecutive_errors,
+                last_attempt_kind=health.last_attempt_kind,
+            ),
+            now,
+            schedule,
+            timedelta(minutes=self.config.health_stale_minutes),
+            timedelta(minutes=self.config.poll_grace_minutes),
+        )
         alarm_open = notification_state.was_sent('health-alarm-open')
 
-        stale = age is None or age > threshold
-
-        if stale:
-            if alarm_open:
-                return False
-            attempt_age = health.attempt_age_seconds(now)
-            # The process still finishes cycles, they just cannot read SEC (a
-            # 403 block, an outage). Saying "poller dead" here would send the
-            # reader to restart a service that is working fine.
-            poller_alive_but_degraded = (
-                health.consecutive_errors > 0
-                and health.last_attempt_at is not None
-                and attempt_age is not None
-                and attempt_age <= threshold
-            )
-            if poller_alive_but_degraded:
-                message = report_builder.format_degraded_alarm(
-                    unhealthy_for_seconds=age,
-                    last_cycle_at=health.last_cycle_at,
-                    last_attempt_at=health.last_attempt_at,
-                    reason=health.last_error,
-                    failed_cycles=health.consecutive_errors,
+        if verdict in (Verdict.OK, Verdict.IN_PROGRESS):
+            if alarm_open and verdict is Verdict.OK and health.last_cycle_at is not None:
+                recovered = (
+                    "✅ <b>Screener tornato attivo</b>\n"
+                    f"Ciclo completato {report_builder.fmt_datetime(health.last_cycle_at.isoformat())}."
                 )
-            else:
-                message = report_builder.format_health_alarm(
-                    silent_for_seconds=age,
-                    last_cycle_at=health.last_cycle_at,
-                    last_error=health.last_error,
-                    threshold_minutes=self.config.health_stale_minutes,
-                )
-            if self._send(message, 'allarme salute'):
-                self._mark('health-alarm-open', now)
-                return True
+                if self._send(recovered, 'ripristino'):
+                    self._clear('health-alarm-open')
+                    return True
             return False
 
         if alarm_open:
-            recovered = (
-                "✅ <b>Screener tornato attivo</b>\n"
-                f"Ciclo completato {report_builder.fmt_datetime(health.last_cycle_at.isoformat())}."
+            return False
+
+        if verdict is Verdict.NEVER_STARTED:
+            message = report_builder.format_health_alarm(
+                None,
+                None,
+                health.last_error,
+                self.config.health_stale_minutes,
             )
-            if self._send(recovered, 'ripristino'):
-                self._clear('health-alarm-open')
-                return True
+        elif verdict is Verdict.DEAD:
+            beat = health.alive_at or health.last_attempt_at or health.last_cycle_at
+            message = report_builder.format_health_alarm(
+                silent_for_seconds=self._age_seconds(now, beat),
+                last_cycle_at=health.last_cycle_at,
+                last_error=health.last_error,
+                threshold_minutes=self.config.health_stale_minutes,
+                detail=(
+                    f"Il processo non aggiorna il proprio stato di vita da oltre "
+                    f"{self.config.health_stale_minutes} minuti. Tra una corsa e "
+                    f"l'altra deve restare attivo: questa non è l'attesa programmata."
+                ),
+            )
+        elif verdict is Verdict.DEGRADED:
+            message = report_builder.format_degraded_alarm(
+                unhealthy_for_seconds=self._age_seconds(now, health.last_cycle_at),
+                last_cycle_at=health.last_cycle_at,
+                last_attempt_at=health.last_attempt_at,
+                reason=health.last_error,
+                failed_cycles=health.consecutive_errors,
+            )
+        elif verdict is Verdict.FAILED:
+            message = report_builder.format_failed_run_alarm(
+                health.last_error,
+                schedule.timezone_name,
+            )
+        elif verdict is Verdict.MISSED and slot is not None:
+            message = report_builder.format_missed_slot_alarm(
+                slot,
+                schedule.timezone_name,
+                self.config.poll_grace_minutes,
+                health.last_cycle_at,
+                health.last_error,
+            )
+        else:
+            return False
+
+        if self._send(message, 'allarme salute'):
+            self._mark('health-alarm-open', now)
+            return True
         return False
 
     # -- 3. heartbeat ------------------------------------------------------ #
@@ -206,8 +254,12 @@ class Reporter:
         """The once-a-day 'still alive' line."""
         if not self.config.enable_heartbeat:
             return False
-        if now.hour < self.config.heartbeat_hour:
+        # The hour is wall time in the poll timezone (default America/New_York),
+        # not the server's local hour. Naive values are that zone's clock.
+        local = self.config.poll_schedule().to_zone(now)
+        if local.hour < self.config.heartbeat_hour:
             return False
+        now = local
         if notification_state.was_sent('health-alarm-open'):
             # An alarm is outstanding. Following "screener silenzioso" with
             # "screener attivo" would contradict it; the recovery message is
@@ -241,6 +293,7 @@ class Reporter:
     # -- 4. deadline reminder ---------------------------------------------- #
 
     def send_reminder(self, now: datetime) -> bool:
+        now = self.config.poll_schedule().to_zone(now)
         nxt = filing_calendar.next_deadline(now.date())
         days = filing_calendar.days_until_next(now.date())
         if not nxt or days is None:
@@ -296,6 +349,9 @@ class Reporter:
         only for arrivals no digest reported, and at most once per
         ``wave_progress_every_hours``.
         """
+        # The wave's calendar day and the quiet-hour bucket both use the poll
+        # timezone, the same clock as the three SEC runs.
+        now = self.config.poll_schedule().to_zone(now)
         period = filing_calendar.active_window(
             now.date(),
             days_before=self.config.digest_days_before,
@@ -330,7 +386,7 @@ class Reporter:
     # -- orchestration ----------------------------------------------------- #
 
     def run_once(self, now: Optional[datetime] = None) -> int:
-        now = now or datetime.now()
+        now = now or datetime.now(self.config.poll_schedule().zone)
         sent = 0
         for step, label in (
             (self.flush_digest, 'digest'),

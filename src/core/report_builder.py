@@ -390,9 +390,15 @@ def format_health_alarm(
     last_cycle_at: Optional[datetime],
     last_error: Optional[str],
     threshold_minutes: int,
+    detail: Optional[str] = None,
 ) -> str:
-    """Sent when the poller stops completing cycles - the dead-man's switch."""
-    if last_cycle_at is None:
+    """Sent when the poller process itself has gone quiet.
+
+    ``detail`` replaces the legacy "no cycle for N minutes" line. The scheduled
+    gap between runs is not silence; this message is for a process that stopped
+    heartbeating, or for a poller that has never completed a cycle.
+    """
+    if last_cycle_at is None and not detail:
         # No cycle has ever been recorded: a fresh install, or a poller that has
         # never got far enough to finish one. "Silent for never" would be absurd.
         lines = [
@@ -402,9 +408,10 @@ def format_health_alarm(
     else:
         lines = [
             f"🚨 <b>Screener silenzioso da {fmt_duration(silent_for_seconds)}</b>",
-            f"Nessun ciclo completato da oltre {threshold_minutes} minuti.",
-            f"Ultimo ciclo: {fmt_datetime(last_cycle_at.isoformat())}",
+            detail or f"Nessun ciclo completato da oltre {threshold_minutes} minuti.",
         ]
+        if last_cycle_at is not None:
+            lines.append(f"Ultimo ciclo: {fmt_datetime(last_cycle_at.isoformat())}")
 
     if last_error:
         lines.append(f"Ultimo errore: <code>{_esc(last_error)}</code>")
@@ -412,6 +419,45 @@ def format_health_alarm(
     lines.append('')
     lines.append("Sul server: <code>systemctl status f8-screener</code>")
 
+    return '\n'.join(lines)
+
+
+def format_missed_slot_alarm(
+    slot: datetime,
+    timezone_name: str,
+    grace_minutes: int,
+    last_cycle_at: Optional[datetime],
+    last_error: Optional[str],
+) -> str:
+    """The process is up, but a scheduled SEC pass never happened."""
+    when = slot.strftime("%H:%M")
+    lines = [
+        f"🚨 <b>Corsa mancata</b> — {when} {_esc(timezone_name)}",
+        f"Il processo è attivo ma non ha controllato SEC entro {grace_minutes} minuti da questo orario.",
+    ]
+    if last_cycle_at is not None:
+        lines.append(f"Ultimo ciclo: {fmt_datetime(last_cycle_at.isoformat())}")
+    if last_error:
+        lines.append(f"Ultimo errore: <code>{_esc(last_error)}</code>")
+    lines.append('')
+    lines.append("Sul server: <code>systemctl status f8-screener</code>")
+    return '\n'.join(lines)
+
+
+def format_failed_run_alarm(
+    last_error: Optional[str],
+    timezone_name: str,
+) -> str:
+    """The scheduled pass ran and raised. It is not retried until the next slot."""
+    lines = [
+        "🚨 <b>Corsa fallita</b>",
+        "L'ultimo controllo SEC è terminato con un errore e non viene ritentato prima dell'orario successivo "
+        f"({_esc(timezone_name)}).",
+    ]
+    if last_error:
+        lines.append(f"Ultimo errore: <code>{_esc(last_error)}</code>")
+    lines.append('')
+    lines.append("Sul server: <code>journalctl -u f8-screener -n 50</code>")
     return '\n'.join(lines)
 
 

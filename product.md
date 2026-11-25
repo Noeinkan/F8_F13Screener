@@ -5,7 +5,7 @@
 F8 F13 Screener is a self-hosted Python application that monitors SEC EDGAR for Form 13F-HR filings from a fixed watchlist of tracked hedge funds, downloads each Information Table, parses it into normalized holdings, persists the data, and pushes alerts and analytics through Telegram and a React + FastAPI dashboard.
 
 - Single-repo project at the repository root (`README.md`, `CLAUDE.md`, `PROJECT_INDEX.md`, `src/`, `frontend/`, `tests/`, `deploy/`, `data/`, `scripts/`).
-- Two coordinated pipelines: a long-running real-time poller (`src/cli/main.py`) and a historical rebuild pipeline (`src/cli/process_historical_13f.py`).
+- Two coordinated pipelines: a long-running poller that queries SEC at 09:00, 12:00 and 18:00 America/New_York (`src/cli/main.py`, `deploy/f8-poll.env`) and a historical rebuild pipeline (`src/cli/process_historical_13f.py`).
 - Two storage backends: SQLite for runtime alert state (`src/core/storage.py`) and DuckDB as the canonical store for parsed holdings (`src/core/dashboard_storage.py`).
 - Canonical UI is React + Vite + Mantine served through FastAPI (`src/api/app.py`, `frontend/src/App.tsx`); a legacy Streamlit dashboard (`src/web/dashboard.py`) remains available for local opt-in.
 - Production deployment is wired via three systemd units on Hetzner (`deploy/f8-api.service`, `deploy/f8-web.service`, `deploy/f8-screener.service`).
@@ -51,7 +51,7 @@ F8 F13 Screener is a self-hosted Python application that monitors SEC EDGAR for 
   - `TELEGRAM_CHAT_ID` — the single authorized chat ID.
   - `SEC_USER_AGENT` — SEC requires a real contact email per `README.md` and `Config.validate()`.
 - Optional environment overrides consumed by `Config.from_env` (`src/core/config.py`):
-  - `F13F_POLL_INTERVAL_SECONDS` (default 120).
+  - `F13F_POLL_TIMES` (default `09:00,12:00,18:00`) and `F13F_POLL_TIMEZONE` (default `America/New_York`). `F13F_POLL_GRACE_MINUTES` (45), `F13F_LIVENESS_INTERVAL_SECONDS` (300). `F13F_POLL_INTERVAL_SECONDS` is ignored.
   - `F13F_AUTO_LAUNCH_VIEWER`, `F13F_ENABLE_FILTERED_DAILY_SUMMARY`.
   - `F13F_SUBMISSIONS_RECENT_LIMIT` (default 10), `F13F_SUBMISSIONS_REQUEST_DELAY_SECONDS` (default 1.0), `F13F_ENABLE_ATOM_FALLBACK`.
   - `REPLAY_WINDOW_DAYS` for `src/cli/replay_missed_alerts.py` (default 21).
