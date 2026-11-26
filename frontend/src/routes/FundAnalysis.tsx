@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useDebouncedValue } from "@mantine/hooks";
@@ -379,9 +379,31 @@ type TransitionDrilldownProps = {
   formattedDiff: FormattedDiff | undefined;
   loading: boolean;
   caption?: string;
+  /** Chart segment the user clicked ("New", "Closed", "Increased", "Decreased"). */
+  focusSeries?: string | null;
+  onClearFocus?: () => void;
 };
 
-function TransitionDrilldownTables({ formattedDiff, loading, caption }: TransitionDrilldownProps) {
+const SERIES_TAB: Record<string, string> = {
+  New: "new",
+  Closed: "closed",
+  Increased: "changes",
+  Decreased: "changes",
+};
+
+// Share-change rows carry Direction "Increase" / "Decrease".
+const SERIES_DIRECTION: Record<string, string> = {
+  Increased: "Increase",
+  Decreased: "Decrease",
+};
+
+function TransitionDrilldownTables({
+  formattedDiff,
+  loading,
+  caption,
+  focusSeries,
+  onClearFocus,
+}: TransitionDrilldownProps) {
   const newSection = formattedDiff?.new_positions;
   const closedSection = formattedDiff?.closed_positions;
   const changesSection = formattedDiff?.share_changes;
@@ -390,6 +412,17 @@ function TransitionDrilldownTables({ formattedDiff, loading, caption }: Transiti
   const hasChanges = Boolean(changesSection?.count);
 
   const defaultTab = hasNew ? "new" : hasClosed ? "closed" : hasChanges ? "changes" : null;
+  const focusTab = focusSeries ? SERIES_TAB[focusSeries] ?? null : null;
+  const [activeTab, setActiveTab] = useState<string | null>(focusTab ?? defaultTab);
+  useEffect(() => {
+    setActiveTab(focusTab ?? defaultTab);
+  }, [focusTab, defaultTab]);
+
+  const focusDirection = focusSeries ? SERIES_DIRECTION[focusSeries] ?? null : null;
+  const changeRows = useMemo(() => {
+    const rows = changesSection?.rows ?? [];
+    return focusDirection ? rows.filter((row) => row.Direction === focusDirection) : rows;
+  }, [changesSection?.rows, focusDirection]);
 
   return (
     <div>
@@ -403,7 +436,7 @@ function TransitionDrilldownTables({ formattedDiff, loading, caption }: Transiti
           No position-level changes for this transition.
         </Alert>
       ) : (
-        <Tabs defaultValue={defaultTab ?? undefined} variant="pills">
+        <Tabs value={activeTab} onChange={setActiveTab} variant="pills">
           <Tabs.List>
             <Tabs.Tab value="new" disabled={!hasNew}>
               New ({newSection?.count ?? 0})
@@ -447,10 +480,23 @@ function TransitionDrilldownTables({ formattedDiff, loading, caption }: Transiti
           </Tabs.Panel>
 
           <Tabs.Panel value="changes" pt="md">
+            {focusDirection ? (
+              <Group gap="xs" mb="xs">
+                <Text size="sm" c="dimmed">
+                  Showing only {focusSeries?.toLowerCase()} positions ({changeRows.length} of{" "}
+                  {changesSection?.count ?? 0}).
+                </Text>
+                {onClearFocus ? (
+                  <Button size="compact-xs" variant="subtle" onClick={onClearFocus}>
+                    Show all share changes
+                  </Button>
+                ) : null}
+              </Group>
+            ) : null}
             {hasChanges && changesSection ? (
               <DataTable
                 columns={changesSection.rows[0] ? Object.keys(changesSection.rows[0]) : []}
-                rows={changesSection.rows}
+                rows={changeRows}
                 columnOrder={CHANGES_COLUMN_ORDER}
                 cellLinks={ISSUER_CELL_LINK}
                 maxHeight={360}
@@ -505,6 +551,12 @@ export function FundAnalysisPage() {
   const flowTopNSells = clampFlowTopN(debouncedTopNSells);
   const [sankeyIncludeOptions, setSankeyIncludeOptions] = useState(false);
   const [transitionIndex, setTransitionIndex] = useState(0);
+  // What the user picked on the quarter-over-quarter chart; null = nothing
+  // highlighted (the drill-down still shows the selected transition).
+  const [chartSelection, setChartSelection] = useState<{ category: string; series: string | null } | null>(
+    null,
+  );
+  const positionDrilldownRef = useRef<HTMLDivElement>(null);
 
   // Insight key (resets when accession changes)
   const [insightKey, setInsightKey] = useState("");
@@ -722,13 +774,24 @@ export function FundAnalysisPage() {
     [navigate],
   );
 
-  const onTransitionChartClick = (label: string) => {
+  const onTransitionChartClick = (label: string, series: string) => {
     const text = label.trim();
     if (!text) return;
+    // Clicking the highlighted segment again clears the highlight, as in Power BI.
+    if (chartSelection?.category === text && chartSelection.series === series) {
+      setChartSelection(null);
+      return;
+    }
     const matchIdx = latestFirstTransitions.findIndex(
       (transition) => `${transition.from_filing_date} → ${transition.to_filing_date}` === text,
     );
-    if (matchIdx >= 0) onSelectTransition(matchIdx);
+    if (matchIdx < 0) return;
+    onSelectTransition(matchIdx);
+    setChartSelection({ category: text, series: series || null });
+    // The tables sit below a tall chart: bring them into view.
+    requestAnimationFrame(() =>
+      positionDrilldownRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }),
+    );
   };
 
   const updateTab = (next: "snapshot" | "timeline" | "compare") => {
@@ -747,6 +810,7 @@ export function FundAnalysisPage() {
     setFund(next);
     setAccession("");
     setInsightKey("");
+    setChartSelection(null);
     const params: Record<string, string> = {};
     if (next) params.fund = next;
     params.tab = tab;
@@ -1130,12 +1194,13 @@ export function FundAnalysisPage() {
               <Paper withBorder p="md" radius="md" bg="white" mb="lg">
                 <SectionHeader
                   title="Quarter-over-quarter activity"
-                  caption="One column per filing. Above the line: positions the fund opened or added to. Below: positions it closed or trimmed. Click a column to drill into that transition below."
+                  caption="One column per filing. Above the line: positions the fund opened or added to. Below: positions it closed or trimmed. Click a coloured segment to list exactly those positions below; click it again to clear."
                 />
                 <GroupedBarChart
                   chart={transitionsChart}
                   loading={historyQuery.isLoading && !transitionsChart?.x?.length}
                   onPointClick={onTransitionChartClick}
+                  selection={chartSelection}
                 />
 
                 <SimpleGrid cols={{ base: 1, md: 2 }} mt="md">
@@ -1148,7 +1213,19 @@ export function FundAnalysisPage() {
                       )} | ${transition.from_accession_number} → ${transition.to_accession_number}`,
                     }))}
                     value={String(Math.min(transitionIndex, latestFirstTransitions.length - 1))}
-                    onChange={(value) => onSelectTransition(Number(value ?? 0))}
+                    onChange={(value) => {
+                      const index = Number(value ?? 0);
+                      const transition = latestFirstTransitions[index];
+                      onSelectTransition(index);
+                      setChartSelection(
+                        transition
+                          ? {
+                              category: `${transition.from_filing_date} → ${transition.to_filing_date}`,
+                              series: null,
+                            }
+                          : null,
+                      );
+                    }}
                   />
                   <div />
                 </SimpleGrid>
@@ -1184,7 +1261,7 @@ export function FundAnalysisPage() {
                       transition is inspected in one place.
                     </Text>
 
-                    <Paper withBorder p="md" radius="md" bg="white" mt="md">
+                    <Paper ref={positionDrilldownRef} withBorder p="md" radius="md" bg="white" mt="md">
                       <SectionHeader
                         title="Position drill-down"
                         caption={`New, closed, increased, and decreased positions for ${formatDateValue(
@@ -1205,6 +1282,10 @@ export function FundAnalysisPage() {
                         <TransitionDrilldownTables
                           formattedDiff={compare.formatted_diff}
                           loading={compareQuery.isLoading}
+                          focusSeries={chartSelection?.series ?? null}
+                          onClearFocus={() =>
+                            setChartSelection((current) => (current ? { ...current, series: null } : null))
+                          }
                         />
                       ) : (
                         <Text size="sm" c="dimmed">

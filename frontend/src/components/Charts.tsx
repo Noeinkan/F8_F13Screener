@@ -843,10 +843,18 @@ type GroupedBarChartProps = {
     y_label?: string;
   } | null | undefined;
   loading?: boolean;
-  onPointClick?: (label: string) => void;
+  /** `series` is the raw series name of the clicked segment ("New", "Closed", …). */
+  onPointClick?: (label: string, series: string) => void;
+  /**
+   * Power BI-style highlight: the selected column (or just one segment of it,
+   * when `series` is set) stays solid and everything else fades.
+   */
+  selection?: { category: string; series: string | null } | null;
 };
 
-export function GroupedBarChart({ chart, loading = false, onPointClick }: GroupedBarChartProps) {
+const DIMMED_OPACITY = 0.25;
+
+export function GroupedBarChart({ chart, loading = false, onPointClick, selection }: GroupedBarChartProps) {
   const viewport = useChartViewport();
   if (loading) {
     const placeholderHeight = viewport === "compact" ? 360 : viewport === "wide" ? 460 : 420;
@@ -884,6 +892,8 @@ export function GroupedBarChart({ chart, loading = false, onPointClick }: Groupe
   // Up/down bars: what the fund opened or added to stacks above zero, what it
   // closed or trimmed stacks below, so each quarter reads as one column.
   const isSell = (name: string) => SELL_SERIES.has(name);
+  const activeSelection =
+    selection && categories.includes(selection.category) ? selection : null;
   const traces = chart.series.map((series) => ({
     type: "bar" as const,
     name: SERIES_LEGEND[series.name] ?? series.name,
@@ -891,6 +901,14 @@ export function GroupedBarChart({ chart, loading = false, onPointClick }: Groupe
     y: series.values.map((value) => (isSell(series.name) ? -Math.abs(value) : value)),
     marker: {
       color: series.color ?? TRANSITION_SERIES_COLORS[series.name] ?? DEFAULT_TRANSITION_COLOR,
+      opacity: activeSelection
+        ? categories.map((category) =>
+            category === activeSelection.category &&
+            (activeSelection.series === null || activeSelection.series === series.name)
+              ? 1
+              : DIMMED_OPACITY,
+          )
+        : 1,
     },
     customdata: series.values.map((value, i) => [fullLabels[i], Math.abs(value)]),
     hovertemplate: `%{customdata[0]}<br>${series.name}: %{customdata[1]:,} positions<extra></extra>`,
@@ -987,7 +1005,8 @@ export function GroupedBarChart({ chart, loading = false, onPointClick }: Groupe
             ? ((event: Readonly<Plotly.PlotMouseEvent>) => {
                 const point = event?.points?.[0];
                 const label = point ? String(point.x ?? "") : "";
-                if (label) onPointClick(label);
+                const series = point ? chart.series[point.curveNumber]?.name ?? "" : "";
+                if (label) onPointClick(label, series);
               }) as PlotParams["onClick"]
             : undefined
         }

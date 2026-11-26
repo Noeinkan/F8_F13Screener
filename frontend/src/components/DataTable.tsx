@@ -103,17 +103,26 @@ function resolveBaseRowStyle(column: string): CSSProperties | undefined {
   return undefined;
 }
 
+// Share-change tables label rows in "Direction"; top movers uses "Movement",
+// where a new position reads as a buy and a closed one as a sell.
+const MOVEMENT_SIDE: Record<string, "up" | "down"> = {
+  Increase: "up",
+  New: "up",
+  Decrease: "down",
+  Closed: "down",
+};
+
 function resolveIncreaseDecreaseStyle(column: string, row: Record<string, unknown>): CSSProperties | undefined {
-  const direction = row["Direction"];
-  if (direction !== "Increase" && direction !== "Decrease") return undefined;
-  if (ACCENT_COLUMNS.has(column)) {
+  const side = MOVEMENT_SIDE[String(row["Direction"] ?? row["Movement"] ?? "")];
+  if (!side) return undefined;
+  if (ACCENT_COLUMNS.has(column) || column === "Movement") {
     return {
-      backgroundColor: direction === "Increase" ? "rgba(46, 160, 67, 0.34)" : "rgba(248, 81, 73, 0.34)",
+      backgroundColor: side === "up" ? "rgba(46, 160, 67, 0.34)" : "rgba(248, 81, 73, 0.34)",
       fontWeight: 600,
     };
   }
   return {
-    backgroundColor: direction === "Increase" ? INCREASE_BG : DECREASE_BG,
+    backgroundColor: side === "up" ? INCREASE_BG : DECREASE_BG,
   };
 }
 
