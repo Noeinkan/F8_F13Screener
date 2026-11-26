@@ -9,7 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from src.api import demo, demo_mail, settings
+from src.api import demo, demo_mail, owner_login, settings
 from src.api.static_site import mount_frontend
 from src.api.routers import consensus, exports, funds, holdings, meta, overview
 from src.api.routers import demo as demo_routes
@@ -57,6 +57,14 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    if owner_login.is_required():
+        if demo.is_enabled():
+            raise owner_login.LoginConfigError("F8_LOGIN_REQUIRED and DEMO_MODE cannot both be on")
+        owner_login.install(app)
+        logger.info("F8_LOGIN_REQUIRED on: every page and API call needs the owner's login.")
+    elif not demo.is_enabled():
+        owner_login.install_open_session(app)
 
     if demo.is_enabled():
         _install_demo_gate(app)

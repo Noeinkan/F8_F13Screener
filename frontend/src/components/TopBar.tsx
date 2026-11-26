@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Burger } from "@mantine/core";
 import { FeedbackModal } from "@/components/FeedbackModal";
+import { SiblingApps } from "@/components/SiblingApps";
 import { KOFI_URL } from "@/config/externalLinks";
 
 type TopBarProps = {
@@ -29,6 +30,7 @@ export function TopBar({ pageTitle, navOpened = false, onToggleNav }: TopBarProp
       ) : null}
       <strong className="f8-topbar-brand">F8 13F Screener</strong>
       <span className="f8-topbar-page">{pageTitle}</span>
+      <SiblingApps />
       <button
         type="button"
         onClick={() => setFeedbackOpen(true)}

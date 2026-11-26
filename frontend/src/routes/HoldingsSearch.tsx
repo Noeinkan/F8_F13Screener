@@ -3,7 +3,8 @@ import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Anchor, Button, Group, Paper, Text, TextInput } from "@mantine/core";
 import { apiGet } from "@/api/client";
-import { buildF2TickerUrl } from "@/config/externalLinks";
+import { siblingUrl } from "@/config/siblingApps";
+import { useSiblingApps } from "@/components/SiblingApps";
 import { DataTable } from "@/components/DataTable";
 import { ExportLink } from "@/components/ExportLink";
 import { KpiGrid } from "@/components/KpiCard";
@@ -54,6 +55,7 @@ function safeFileToken(value: string): string {
 
 export function HoldingsSearchPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const siblingApps = useSiblingApps();
   const initialQuery = searchParams.get("q") ?? "";
   const [queryText, setQueryText] = useState(initialQuery);
   const [submitted, setSubmitted] = useState(initialQuery);
@@ -208,16 +210,25 @@ export function HoldingsSearchPage() {
               title="Who holds it today (latest filing per fund)"
               right={
                 <Group gap="md">
-                  {uniqueTicker ? (
-                    <Anchor
-                      href={buildF2TickerUrl(uniqueTicker)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{ fontSize: "0.85rem", fontWeight: 600 }}
-                    >
-                      Open in SearchForAlpha
-                    </Anchor>
-                  ) : null}
+                  {uniqueTicker
+                    ? (
+                        [
+                          ["sfa", "Open in SearchForAlpha", "holdings-open-searchforalpha"],
+                          ["congress", "Congress trades", "holdings-open-congress"],
+                        ] as const
+                      )
+                        .filter(([key]) => siblingApps.includes(key))
+                        .map(([key, label, testId]) => (
+                          <Anchor
+                            key={key}
+                            href={siblingUrl(key, uniqueTicker) ?? undefined}
+                            style={{ fontSize: "0.85rem", fontWeight: 600 }}
+                            data-testid={testId}
+                          >
+                            {label}
+                          </Anchor>
+                        ))
+                    : null}
                   <ExportLink href={exportHref} label="Download CSV results" fileName={exportFileName} />
                 </Group>
               }

@@ -178,10 +178,42 @@ a {
   transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
 }
 
-/* The Feedback pill is first in the cluster, so it carries the auto margin
-   that pushes both away from the page title. */
-.f8-topbar-pill.feedback-button {
+/* The sibling-apps cluster is first on the right, so it carries the auto
+   margin that pushes the pills away from the page title. */
+.f8-topbar-siblings {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex: 0 0 auto;
+}
+
+.f8-topbar-back {
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.f8-topbar-back:hover,
+.f8-topbar-back:focus-visible {
+  color: #fff;
+  text-decoration: underline;
+}
+
+/* Same look as Feedback: neutral, white on navy. */
+.apps-button {
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+
+.apps-button:hover,
+.apps-button:focus-visible {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.8);
+  outline: none;
 }
 
 /* Ko-fi support CTA — warm accent on the navy TopBar. The class name is
@@ -225,6 +257,10 @@ a {
 /* The page title also heads the content below, so it is the thing to drop
    first: the Feedback and Support pills must stay reachable at phone width. */
 @media (max-width: 620px) {
+  .f8-topbar-back {
+    display: none;
+  }
+
   .f8-topbar-page {
     display: none;
   }
