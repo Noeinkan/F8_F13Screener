@@ -319,6 +319,17 @@ def test_heartbeat_goes_out_once_a_day(reporter, sent):
     assert "Screener attivo" in sent[0]
 
 
+def test_a_forced_heartbeat_ignores_hour_and_marker_and_leaves_the_day_open(reporter, sent):
+    """The chat's /refresh: sent now, again if asked, and the scheduled one still comes."""
+    notification_state.record_cycle({"total": 74, "matched": 0}, now=NOW)
+    early = datetime(2026, 9, 12, 6, 0)
+
+    assert reporter.send_heartbeat(early, force=True) is True
+    assert reporter.send_heartbeat(early, force=True) is True
+    assert reporter.send_heartbeat(NOW) is True  # not suppressed by the refreshes
+    assert len(sent) == 3
+
+
 def test_heartbeat_arrives_silently(reporter, sent):
     notification_state.record_cycle({"total": 74, "matched": 0}, now=NOW)
     reporter.send_heartbeat(NOW)

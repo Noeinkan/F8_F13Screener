@@ -250,14 +250,19 @@ class Reporter:
 
     # -- 3. heartbeat ------------------------------------------------------ #
 
-    def send_heartbeat(self, now: datetime) -> bool:
-        """The once-a-day 'still alive' line."""
-        if not self.config.enable_heartbeat:
+    def send_heartbeat(self, now: datetime, force: bool = False) -> bool:
+        """The once-a-day 'still alive' line.
+
+        ``force`` is the chat's /refresh: send it now, whatever the hour and
+        even if today's already went out, and do not mark the day, so the
+        scheduled heartbeat still arrives.
+        """
+        if not self.config.enable_heartbeat and not force:
             return False
         # The hour is wall time in the poll timezone (default America/New_York),
         # not the server's local hour. Naive values are that zone's clock.
         local = self.config.poll_schedule().to_zone(now)
-        if local.hour < self.config.heartbeat_hour:
+        if local.hour < self.config.heartbeat_hour and not force:
             return False
         now = local
         if notification_state.was_sent('health-alarm-open'):
@@ -267,7 +272,7 @@ class Reporter:
             return False
 
         marker = f"heartbeat:{now.date().isoformat()}"
-        if notification_state.was_sent(marker):
+        if notification_state.was_sent(marker) and not force:
             return False
 
         health = notification_state.read_health()
@@ -286,7 +291,8 @@ class Reporter:
         # Silent: it lands in the chat to be glanced at, but a daily buzz that
         # says "nothing happened" teaches the reader to ignore the buzzes that matter.
         if self._send(message, 'heartbeat', silent=True):
-            self._mark(marker, now)
+            if not force:
+                self._mark(marker, now)
             return True
         return False
 
@@ -417,6 +423,11 @@ def main() -> int:
     parser.add_argument(
         '--verbose', '-v', action='store_true', help="Log di debug."
     )
+    parser.add_argument(
+        '--heartbeat-now',
+        action='store_true',
+        help="Solo la riga 'Screener attivo', subito (comando /refresh della chat).",
+    )
     args = parser.parse_args()
 
     logging.basicConfig(
@@ -431,7 +442,17 @@ def main() -> int:
         print(f"ERRORE CONFIGURAZIONE: {exc}")
         return 1
 
-    sent = Reporter(config, dry_run=args.dry_run).run_once()
+    reporter = Reporter(config, dry_run=args.dry_run)
+    if args.heartbeat_now:
+        now = datetime.now(config.poll_schedule().zone)
+        if reporter.send_heartbeat(now, force=True):
+            print("Screener: stato inviato")
+            return 0
+        # An open health alarm also lands here: the alarm is the status.
+        print("Screener: stato NON inviato (allarme aperto o Telegram non raggiungibile)")
+        return 1
+
+    sent = reporter.run_once()
     logger.info("Reporter: %s messaggi inviati", sent)
     return 0
 

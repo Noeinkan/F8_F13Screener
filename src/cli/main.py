@@ -27,7 +27,7 @@ from src.core.parser import HoldingsParser
 from src.core.notifier import TelegramNotifier
 from src.core.storage import Storage
 from src.core.diff import compute_portfolio_diff
-from src.core.telegram_commands import TelegramCommandHandler
+from src.core.telegram_commands import TelegramCommandHandler, command_chat_ids_from_env
 from src.core.paths import DASHBOARD_DB_FILE
 from src.utils.console import safe_print
 
@@ -1045,6 +1045,7 @@ def main():
         pause_event=pause_event,
         last_check_ref=last_check_ref,
         check_now_event=check_now_event,
+        command_chat_ids=command_chat_ids_from_env(),
     )
     cmd_handler.start()
 
