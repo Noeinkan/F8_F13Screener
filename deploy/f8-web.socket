@@ -1,0 +1,11 @@
+[Unit]
+Description=F8 F13 Screener — dashboard socket for the nginx edge
+Requires=docker.service
+After=docker.service
+PartOf=docker.service
+
+[Socket]
+ListenStream=172.17.0.1:5173
+
+[Install]
+WantedBy=sockets.target

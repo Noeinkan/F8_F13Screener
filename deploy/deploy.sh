@@ -214,25 +214,33 @@ if [ "$REBUILD_DB" = true ]; then
     echo "→ Export CSV dashboard in data/exports..."
     "${APP_DIR}/venv/bin/python" -m src.cli.process_historical_13f export --export-scope both --output-dir data/exports
 fi
-sed -i 's/\r$//' deploy/f8-screener.service deploy/f8-api.service deploy/f8-web.service deploy/f8-heartbeat.service deploy/f8-heartbeat.timer deploy/f8-poll.env
+echo "→ Building the production dashboard..."
+(cd "$APP_DIR/frontend" && npm ci --no-audit --no-fund && npm run build)
+
+sed -i 's/\r$//' deploy/f8-screener.service deploy/f8-api.service deploy/f8-web.service deploy/f8-web.socket deploy/f8-heartbeat.service deploy/f8-heartbeat.timer deploy/f8-poll.env
+# Migrate the old standalone Vite service before the socket takes its port.
+if [ "$(systemctl is-enabled f8-web.socket 2>/dev/null || true)" = "not-found" ]; then
+    systemctl stop f8-web.service 2>/dev/null || true
+fi
+if [ "$(systemctl is-enabled f8-web.service 2>/dev/null || true)" = "enabled" ]; then
+    systemctl disable --now f8-web.service
+fi
 cp deploy/f8-screener.service /etc/systemd/system/
 cp deploy/f8-api.service /etc/systemd/system/
 cp deploy/f8-web.service /etc/systemd/system/
+cp deploy/f8-web.socket /etc/systemd/system/
 cp deploy/f8-heartbeat.service /etc/systemd/system/
 cp deploy/f8-heartbeat.timer /etc/systemd/system/
-sed -i 's/\r$//' /etc/systemd/system/f8-screener.service /etc/systemd/system/f8-api.service /etc/systemd/system/f8-web.service /etc/systemd/system/f8-heartbeat.service /etc/systemd/system/f8-heartbeat.timer
-# Install frontend deps if missing. `npm ci` is reproducible but only when a
-# committed lockfile matches package.json exactly; fall back to `npm install`
-# otherwise so a fresh checkout never breaks the deploy.
-if [ ! -d "$APP_DIR/frontend/node_modules" ]; then
-    echo "→ Installing frontend dependencies (npm install)..."
-    (cd "$APP_DIR/frontend" && npm install --no-audit --no-fund)
-fi
 systemctl daemon-reload
-systemctl enable f8-screener f8-api f8-web >/dev/null 2>&1 || true
+systemctl enable f8-screener f8-api >/dev/null 2>&1 || true
 systemctl restart f8-screener
 systemctl restart f8-api
-systemctl restart f8-web
+systemctl enable --now f8-web.socket
+echo "→ Checking the built dashboard and API on the bridge..."
+curl --fail --silent --show-error --retry 8 --retry-all-errors --retry-delay 1 --max-time 5 \
+    "http://172.17.0.1:5173/holdings-search?q=AAPL&from=sfa" | grep -F 'src="/assets/'
+curl --fail --silent --show-error --max-time 5 http://172.17.0.1:5173/api/health
+echo
 # The reporter is a timer, not a long-running service: enable --now starts the
 # timer (which then triggers the oneshot), rather than running the pass here.
 systemctl enable --now f8-heartbeat.timer >/dev/null 2>&1 || true
@@ -253,7 +261,7 @@ echo "   Poll schedule: 09:00, 12:00, 18:00 America/New_York (deploy/f8-poll.env
 echo "   Host timezone is not the poll clock: ssh $VPS timedatectl"
 echo "   Log live: ssh $VPS 'journalctl -u f8-screener -f'"
 echo "   API log: ssh $VPS 'journalctl -u f8-api -f'"
-echo "   Web log: ssh $VPS 'journalctl -u f8-web -f'"
+echo "   Web log: ssh $VPS 'journalctl -u f8-web -u f8-web.socket -f'"
 echo "   Reporter log: ssh $VPS 'journalctl -u f8-heartbeat -f'"
 echo "   Dashboard URL: https://13f.noeinsolutions.com  (login richiesto)"
 if [ "$REBUILD_DB" = true ]; then

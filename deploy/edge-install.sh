@@ -86,10 +86,10 @@ fi
 echo "    $DOMAIN -> $RESOLVED"
 
 echo "==> 2/6 dashboard reachable from nginx"
-# Vite must answer on the Docker bridge, where nginx looks for it.
-UPSTREAM="$(docker exec "$EDGE_NGINX" sh -c 'wget -qO /dev/null --header="Host: localhost:5173" --timeout=5 http://host.docker.internal:5173/ && echo ok || echo ko')"
+# The built dashboard must answer on the Docker bridge, where nginx looks for it.
+UPSTREAM="$(docker exec "$EDGE_NGINX" sh -c 'wget -qO /dev/null --header="Host: 13f.noeinsolutions.com" --timeout=5 http://host.docker.internal:5173/ && echo ok || echo ko')"
 if [ "$UPSTREAM" != "ok" ]; then
-    echo "ERRORE: nginx non raggiunge Vite su host.docker.internal:5173 (systemctl status f8-web)."
+    echo "ERRORE: nginx non raggiunge il dashboard (systemctl status f8-web.socket f8-api)."
     exit 1
 fi
 echo "    f8-web answers on host.docker.internal:5173"
