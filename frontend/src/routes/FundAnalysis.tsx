@@ -30,6 +30,7 @@ import {
   SankeyChart,
 } from "@/components/Charts";
 import { DataTable } from "@/components/DataTable";
+import { FundWatchlistTable } from "@/components/FundWatchlistTable";
 import { KpiGrid } from "@/components/KpiCard";
 import { SectionHeader } from "@/components/SectionHeader";
 import { ExportLink } from "@/components/ExportLink";
@@ -1004,7 +1005,9 @@ export function FundAnalysisPage() {
                     loading={snapshotLoading && !snapshot?.chart?.x?.length}
                     onPointClick={goToHoldingsSearch}
                   />
-                  <DataTable
+                  <FundWatchlistTable
+                    key={JSON.stringify([fund, accession])}
+                    fund={fund}
                     columns={snapshotColumns}
                     rows={snapshotRows}
                     columnOrder={SNAPSHOT_COLUMN_ORDER}

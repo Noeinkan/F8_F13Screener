@@ -20,6 +20,7 @@ type DataTableProps = {
   loadingRows?: number;
   loadingColumns?: number;
   cellLinks?: Record<string, CellLinkBuilder>;
+  rowSelection?: (row: Record<string, unknown>) => ReactNode;
 };
 
 // "Long" is what a fund holds; "Buy"/"Sell" is what it did between filings.
@@ -159,6 +160,7 @@ export function DataTable({
   loadingRows = 6,
   loadingColumns,
   cellLinks,
+  rowSelection,
 }: DataTableProps) {
   const orderedColumns = resolveColumns(columns, columnOrder);
   const skeletonColumnCount =
@@ -223,6 +225,7 @@ export function DataTable({
       <Table striped highlightOnHover>
         <Table.Thead style={headerStyle}>
           <Table.Tr>
+            {rowSelection ? <Table.Th>Watchlist</Table.Th> : null}
             {orderedColumns.map((column) => (
               <Table.Th key={column}>{column}</Table.Th>
             ))}
@@ -241,6 +244,7 @@ export function DataTable({
                   ...userStyle,
                 }}
               >
+                {rowSelection ? <Table.Td>{rowSelection(row)}</Table.Td> : null}
                 {orderedColumns.map((column) => {
                   const baseStyle = resolveBaseRowStyle(column);
                   const directionStyle = resolveIncreaseDecreaseStyle(column, row);
