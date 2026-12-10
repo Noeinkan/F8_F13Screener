@@ -41,6 +41,15 @@ a {
   margin: 0 0 1rem;
 }
 
+/* Minimised panel (chevron in SectionHeader): only the title row stays. */
+[data-f8-collapsed="true"] > :not(.f8-section-header) {
+  display: none !important;
+}
+[data-f8-collapsed="true"] > .f8-section-header,
+[data-f8-collapsed="true"] .f8-section-title {
+  margin-bottom: 0 !important;
+}
+
 /* Fund Analysis — sticky, high-contrast tab bar */
 .f8-sticky-tab-bar {
   position: sticky;
@@ -316,6 +325,27 @@ a {
 @media (max-width: 600px) {
   .f8-page {
     padding: 0.75rem 0.6rem 1.5rem;
+  }
+}
+
+/* Tables on a phone: smaller type, tighter cells, one line per cell except the
+   name columns, which wrap at a readable width. The Paper around the table
+   scrolls sideways, so the rows stay short instead of 4-5 lines tall. */
+@media (max-width: 600px) {
+  .f8-table {
+    font-size: 0.8rem;
+  }
+
+  .f8-table th,
+  .f8-table td {
+    padding: 0.4rem 0.55rem !important;
+    white-space: nowrap;
+  }
+
+  .f8-table .f8-cell-text {
+    white-space: normal;
+    min-width: 9.5rem;
+    max-width: 13rem;
   }
 }
 

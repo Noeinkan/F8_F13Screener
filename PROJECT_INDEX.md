@@ -11,6 +11,7 @@ SEC 13F screener for tracked hedge funds. It polls SEC EDGAR at 09:00, 12:00 and
 1. [CLAUDE.md](CLAUDE.md) for the compact operating notes.
 2. [README.md](README.md) for the user-facing workflow and launch commands.
 3. [src/core/paths.py](src/core/paths.py) for the canonical data-path rules.
+4. [ROADMAP.md](ROADMAP.md) for shipped vs open work, [CHANGELOG.md](CHANGELOG.md) for what changed when.
 
 ## Canonical Entrypoints
 
@@ -33,6 +34,11 @@ SEC 13F screener for tracked hedge funds. It polls SEC EDGAR at 09:00, 12:00 and
 - [src/core/dashboard_storage.py](src/core/dashboard_storage.py): dashboard storage access.
 - [src/core/hedge_funds_config.py](src/core/hedge_funds_config.py): tracked fund CIK list.
 - [src/core/notifier.py](src/core/notifier.py): Telegram notification plumbing.
+- [src/core/telegram_commands.py](src/core/telegram_commands.py): chat commands (`/status`, `/refresh`, `/rescan`…); the only reader of the shared bot, dispatching to F9 and SearchForAlpha through `deploy/chat-*.sh`.
+- [src/api/owner_login.py](src/api/owner_login.py): optional owner login, on with `F8_LOGIN_REQUIRED=1`.
+- [src/api/static_site.py](src/api/static_site.py): serves the built React bundle from FastAPI when `F8_STATIC_DIR` is set (production and demo).
+- [frontend/src/config/siblingApps.ts](frontend/src/config/siblingApps.ts) + [SiblingApps.tsx](frontend/src/components/SiblingApps.tsx): links to SearchForAlpha and Congress Trading — contract in [docs/cross-app-links.md](docs/cross-app-links.md).
+- [frontend/src/components/FundWatchlistTable.tsx](frontend/src/components/FundWatchlistTable.tsx): exports up to 10 long holdings as a SearchForAlpha watchlist file.
 - [src/web/dashboard.py](src/web/dashboard.py): Streamlit app entry and page orchestration.
 - [src/web/data_service.py](src/web/data_service.py): dashboard data loading and query plumbing.
 - [src/web/sql_queries.py](src/web/sql_queries.py): SQL used by the dashboard.
@@ -96,6 +102,8 @@ rtk pytest tests/ -v
 - [tests/test_web_instrument_transforms.py](tests/test_web_instrument_transforms.py)
 - [tests/test_web_sql_queries.py](tests/test_web_sql_queries.py)
 - [tests/test_api_health.py](tests/test_api_health.py)
+- [tests/test_owner_login.py](tests/test_owner_login.py)
+- [tests/test_telegram_commands.py](tests/test_telegram_commands.py)
 
 ## Troubleshooting Shortcuts
 

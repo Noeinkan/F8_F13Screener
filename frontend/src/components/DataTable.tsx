@@ -66,6 +66,15 @@ const ACCENT_COLUMNS = new Set([
   "Delta Value",
 ]);
 
+// Free-text columns (fund and issuer names). On a phone these are the only
+// cells allowed to wrap; everything else stays on one line and the table
+// scrolls sideways, instead of squeezing every column into a tall stack.
+const TEXT_COLUMN = /fund|issuer|name|manager|title|security|description/i;
+
+function cellClass(column: string): string | undefined {
+  return TEXT_COLUMN.test(column) ? "f8-cell-text" : undefined;
+}
+
 function isTypeColumn(column: string): boolean {
   return column === "Type";
 }
@@ -222,12 +231,14 @@ export function DataTable({
 
   return (
     <Paper withBorder radius="md" bg="white" style={containerStyle}>
-      <Table striped highlightOnHover>
+      <Table striped highlightOnHover className="f8-table">
         <Table.Thead style={headerStyle}>
           <Table.Tr>
             {rowSelection ? <Table.Th>Watchlist</Table.Th> : null}
             {orderedColumns.map((column) => (
-              <Table.Th key={column}>{column}</Table.Th>
+              <Table.Th key={column} className={cellClass(column)}>
+                {column}
+              </Table.Th>
             ))}
           </Table.Tr>
         </Table.Thead>
@@ -276,7 +287,7 @@ export function DataTable({
                     );
                   }
                   return (
-                    <Table.Td key={column} style={cellStyle}>
+                    <Table.Td key={column} style={cellStyle} className={cellClass(column)}>
                       {wrapWithLink(renderCell(column, row), linkHref)}
                     </Table.Td>
                   );

@@ -209,7 +209,7 @@ export function HoldingsSearchPage() {
             <SectionHeader
               title="Who holds it today (latest filing per fund)"
               right={
-                <Group gap="md">
+                <Group gap="md" wrap="wrap" style={{ rowGap: 4 }}>
                   {uniqueTicker
                     ? (
                         [

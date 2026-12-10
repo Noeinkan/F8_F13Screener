@@ -32,6 +32,26 @@ function useChartViewport(): ChartViewport {
   return "comfortable";
 }
 
+// Plotly never wraps a title, so a long fund name runs off a phone screen.
+// On compact viewports break it at word boundaries; `lines` lets the caller
+// grow the top margin to fit.
+function wrapChartTitle(text: string, viewport: ChartViewport): { text: string; lines: number } {
+  const maxChars = viewport === "compact" ? 38 : Infinity;
+  if (text.length <= maxChars) return { text, lines: 1 };
+  const out: string[] = [];
+  let line = "";
+  for (const word of text.split(" ")) {
+    if (line && line.length + 1 + word.length > maxChars) {
+      out.push(line);
+      line = word;
+    } else {
+      line = line ? `${line} ${word}` : word;
+    }
+  }
+  if (line) out.push(line);
+  return { text: out.join("<br>"), lines: out.length };
+}
+
 function ChartFrame({
   children,
   minWidth,
@@ -190,7 +210,11 @@ export function BarChart({
     const dollars = chart.y_label === undefined || isDollarLabel(chart.y_label);
     const maxValue = Math.max(0, ...values.filter(Number.isFinite));
     const rowHeight = viewport === "compact" ? 24 : 28;
-    const chartHeight = Math.max(260, 90 + labels.length * rowHeight);
+    const title = wrapChartTitle(chart.title, viewport);
+    const extraTitle = (title.lines - 1) * 16;
+    const chartHeight = Math.max(260, 90 + labels.length * rowHeight) + extraTitle;
+    // On a phone the label column eats the bars: cut names shorter there.
+    const maxLabel = viewport === "compact" ? 18 : 30;
     return (
       <Plot
         data={[
@@ -214,13 +238,16 @@ export function BarChart({
           } as unknown as PlotParams["data"][number],
         ]}
         layout={{
-          title: { text: chart.title, font: { size: titleFontSize } },
+          title: { text: title.text, font: { size: titleFontSize } },
           paper_bgcolor: "white",
           plot_bgcolor: "white",
-          margin: { l: 8, r: 20, t: 48, b: 40 },
+          margin: { l: 8, r: 20, t: 48 + extraTitle, b: 40 },
           xaxis: {
             title: { text: chart.y_label ?? (dollars ? "Value (USD)" : "") },
             automargin: true,
+            // Fewer, flat ticks on a phone: five rotated "$1.5B" labels collide.
+            nticks: viewport === "compact" ? 4 : undefined,
+            tickangle: 0,
             // "$1.5B" like the bar labels, not d3's "$1.5G".
             tickprefix: dollars ? "$" : "",
             exponentformat: "B",
@@ -234,7 +261,9 @@ export function BarChart({
             tickmode: "array",
             tickvals: keys,
             // Long fund names squeeze the bars in a half-width card; the hover has the full name.
-            ticktext: labels.map((label) => (label.length > 30 ? `${label.slice(0, 29)}…` : label)),
+            ticktext: labels.map((label) =>
+              label.length > maxLabel ? `${label.slice(0, maxLabel - 1)}…` : label,
+            ),
             // Long fund and issuer names: cap the label column, the hover has the rest.
             ticklabeloverflow: "hide past domain",
           },
@@ -759,7 +788,7 @@ export function LanesChart({ chart, loading = false, onPointClick }: LanesChartP
         data={[...lineTraces, previousTrace, ...movementTraces, ...(deltaLabelTrace ? [deltaLabelTrace] : [])]}
         layout={{
           title: {
-            text: chart.title,
+            text: wrapChartTitle(chart.title, viewport).text,
             font: { size: titleFontSize },
             x: 0,
             xanchor: "left" as const,
@@ -775,7 +804,7 @@ export function LanesChart({ chart, loading = false, onPointClick }: LanesChartP
           margin: {
             l: viewport === "compact" ? 4 : 8,
             r: rightMargin,
-            t: viewport === "compact" ? 48 : 104,
+            t: viewport === "compact" ? 32 + 16 * wrapChartTitle(chart.title, viewport).lines : 104,
             b: viewport === "compact" ? 56 : 42,
           },
           xaxis: {
@@ -951,7 +980,7 @@ export function GroupedBarChart({ chart, loading = false, onPointClick, selectio
         data={traces}
         layout={{
           title: {
-            text: chart.title,
+            text: wrapChartTitle(chart.title, viewport).text,
             font: { size: titleFontSize },
             x: 0,
             xanchor: "left" as const,
@@ -964,7 +993,12 @@ export function GroupedBarChart({ chart, loading = false, onPointClick, selectio
           },
           paper_bgcolor: "white",
           plot_bgcolor: "white",
-          margin: { l: 48, r: 20, t: viewport === "compact" ? 96 : 84, b: 48 },
+          margin: {
+            l: 48,
+            r: 20,
+            t: viewport === "compact" ? 80 + 16 * wrapChartTitle(chart.title, viewport).lines : 84,
+            b: 48,
+          },
           xaxis: {
             type: "category",
             tickangle: 0,

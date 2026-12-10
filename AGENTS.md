@@ -64,9 +64,8 @@ This always:
   so a stale listener never wins the race (use `-SkipFreePorts` to opt out).
 - starts FastAPI on `http://127.0.0.1:9001` by default (`python -m src.api`); on the
   Hetzner VPS the API is pinned to **port 9002** via `API_SERVER_PORT` because another
-  FastAPI app on that host already owns 9001 — Vite's `/api` proxy is driven by
-  `F8_API_PROXY_TARGET` (see `deploy/f8-web.service`) so the same code runs locally
-  and remotely.
+  FastAPI app on that host already owns 9001. Locally, Vite's `/api` proxy target
+  is `F8_API_PROXY_TARGET`; production has no Vite (see below).
 - starts the Vite dev server on `http://127.0.0.1:5173` (proxies `/api` to the API)
 
 If the UI looks stale, **first run** `rtk python -m src.main status`. It shows
@@ -84,9 +83,14 @@ recommended entrypoint on Windows because of the pre-flight cleanup.
 
 ### Hetzner VPS deployment
 
-On `77.42.70.26` the dashboard runs as two systemd services that do **not**
-answer from the internet: `f8-api` on `127.0.0.1:9002` and `f8-web` (Vite) on
-the Docker bridge `172.17.0.1:5173`. The only way in is the shared nginx edge:
+On `77.42.70.26` production serves the **built** React bundle, not the Vite dev
+server. `f8-api` (FastAPI on `127.0.0.1:9002`, `F8_STATIC_DIR=frontend/dist`)
+answers both the pages and `/api`. `f8-web.socket` listens on the Docker bridge
+`172.17.0.1:5173` and starts `f8-web.service`, which is only a
+`systemd-socket-proxyd` forwarding to the API. Neither answers from the
+internet. `deploy.sh` runs `npm ci && npm run build` on every deploy, disables
+the old standalone Vite `f8-web.service`, and fails if the bridge does not
+return the built page and `/api/health`. The only way in is the shared nginx edge:
 
 - Dashboard: `https://13f.noeinsolutions.com/` — password protected (login `andrea.aita@noeinsolutions.com`)
 
@@ -98,10 +102,18 @@ that URL does not answer 401. The legacy Streamlit service
 disabled on the host**. Not to be confused with the public demo on
 `13f.demos.noeinsolutions.com` (see below).
 
-`deploy/deploy.sh` and `deploy/install.sh` install Node.js + frontend deps,
-register `f8-api.service` and `f8-web.service`, and remove the legacy
-`f8-dashboard.service` if it still exists on the host. New deploys will
-keep the canonical stack in sync.
+An app-level owner login also exists (`src/api/owner_login.py`, the same
+`SITE_LOGIN_EMAIL` / `SITE_LOGIN_PASSWORD_HASH` as SearchForAlpha and Congress
+Trading, plus `SITE_SECRET_KEY`). It is off unless `F8_LOGIN_REQUIRED=1`; with
+the flag on and a variable missing, the API refuses to start. It cannot be
+combined with `DEMO_MODE`. The header's **Apps** menu (`SiblingApps.tsx`,
+`config/siblingApps.ts`) links to the sibling apps on the current ticker; it is
+owner-only and never points at a demo. Contract shared by the three repos:
+[docs/cross-app-links.md](docs/cross-app-links.md).
+
+`deploy/deploy.sh` and `deploy/install.sh` install Node.js, build the frontend,
+register `f8-api.service`, `f8-web.socket` and `f8-web.service`, and remove the
+legacy `f8-dashboard.service` if it still exists on the host.
 
 If the DuckDB is stale or missing, rebuild with `rtk python -m src.cli.process_historical_13f full --yes`.
 Dashboard analytics read from `src/core/data/13f_dashboard.duckdb` (DuckDB).
@@ -134,6 +146,14 @@ Telegram is the only channel. Two processes send:
 - Both services need `F13F_DASHBOARD_BASE_URL`, or links fall back to
   `127.0.0.1`. If Telegram refuses a button URL, the notifier resends the same
   links as inline text instead of dropping the message.
+
+- **Chat commands** (`src/core/telegram_commands.py`): `/start`, `/stop`,
+  `/status`, `/refresh`, `/rescan`, `/help`, from authorized chats only.
+  `f8-screener` is the **only** process allowed to read the shared bot's
+  messages: Telegram gives each update to one reader and answers a second one
+  with HTTP 409. F9 and the SearchForAlpha digest only send. `/refresh` and
+  `/rescan` reach them through `deploy/chat-refresh.sh` and
+  `deploy/chat-rescan.sh`, which hold the server paths.
 
 The reporter runs out of process on purpose: a poller cannot report its own
 death. If `f8-screener` crashes or hangs, the timer still fires. The poller
@@ -201,7 +221,12 @@ how to refresh the snapshot: [docs/DEMO.md](docs/DEMO.md). Deployed with
 - `src/api/`: FastAPI JSON analytics API (no Streamlit imports).
 - `frontend/`: React + Vite dashboard UI.
 - `src/web/dashboard.py`: legacy Streamlit dashboard (no longer deployed on the Hetzner VPS; opt-in only locally via `python -m src.main dashboard-streamlit`).
-- `deploy/f8-api.service`, `deploy/f8-web.service`: systemd units for the FastAPI API (port 9002 on Hetzner) and the Vite/React web UI (port 5173).
+- `deploy/f8-api.service`: FastAPI on 9002 on Hetzner, serving the API and the built React bundle (`src/api/static_site.py`).
+- `deploy/f8-web.socket` + `f8-web.service`: socket on the Docker bridge (5173) and the proxy that forwards it to the API.
+- `src/api/owner_login.py`: optional owner login (`F8_LOGIN_REQUIRED=1`).
+- `src/core/telegram_commands.py` + `deploy/chat-refresh.sh`, `deploy/chat-rescan.sh`: Telegram chat commands for all three apps.
+- `frontend/src/config/siblingApps.ts`, `frontend/src/components/SiblingApps.tsx`: links to SearchForAlpha and Congress Trading ([docs/cross-app-links.md](docs/cross-app-links.md)).
+- `frontend/src/components/FundWatchlistTable.tsx`: on Fund Analysis, pick up to 10 long holdings and download them as a SearchForAlpha watchlist file.
 - `deploy/f8-poll.env`: the three run times, shared by the poller and the reporter.
 - `deploy/f8-screener.service`: long-running scheduler (stays up between the three New York runs).
 - `deploy/f8-heartbeat.service` + `.timer`: the periodic reporter, every 10 min.
