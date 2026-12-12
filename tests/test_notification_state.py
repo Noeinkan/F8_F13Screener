@@ -1,4 +1,5 @@
 """The state the poller and the reporter pass between each other."""
+import os
 from datetime import datetime, timedelta
 
 import pytest
@@ -228,3 +229,47 @@ def test_marker_file_does_not_grow_without_bound():
     # The newest survive, the oldest are pruned.
     assert notification_state.was_sent("marker:449") is True
     assert notification_state.was_sent("marker:0") is False
+
+
+# ---------------------------------------------------------------------------
+# Files briefly locked by another process (Windows)
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def locked_replace(monkeypatch):
+    """Make ``os.replace`` fail the first ``failures`` times; returns the call log."""
+    real_replace = notification_state.os.replace
+    monkeypatch.setattr(notification_state.time, "sleep", lambda _seconds: None)
+
+    def install(failures):
+        calls = []
+
+        def fake_replace(source, target):
+            calls.append(target)
+            if len(calls) <= failures:
+                raise PermissionError("locked")
+            real_replace(source, target)
+
+        monkeypatch.setattr(notification_state.os, "replace", fake_replace)
+        return calls
+
+    return install
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows locks open files")
+def test_a_brief_lock_is_waited_out(locked_replace):
+    calls = locked_replace(failures=2)
+
+    notification_state.mark_sent("heartbeat:2026-09-12")
+
+    assert len(calls) == 3
+    assert notification_state.was_sent("heartbeat:2026-09-12") is True
+
+
+def test_a_lasting_lock_still_raises_and_leaves_no_temp_file(locked_replace, isolated_state):
+    locked_replace(failures=1000)
+
+    with pytest.raises(PermissionError):
+        notification_state.mark_sent("heartbeat:2026-09-12")
+
+    assert list(isolated_state.glob("*.tmp")) == []

@@ -25,6 +25,7 @@ import logging
 import os
 import re
 import tempfile
+import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -43,7 +44,30 @@ logger = logging.getLogger(__name__)
 # heartbeat that reports "yesterday" just after midnight.
 _DAILY_RETENTION = 3
 
+# Windows only: how long to wait out a lock on a state file (about 1 s in all).
+_REPLACE_ATTEMPTS = 10
+_REPLACE_WAIT_SECONDS = 0.02
+
 _UNSAFE_FILENAME = re.compile(r'[^A-Za-z0-9._-]')
+
+
+def _replace_with_retry(source: str, target: Path) -> None:
+    """``os.replace``, waiting out a brief lock on Windows.
+
+    Windows refuses the rename while any process has either file open, and an
+    antivirus or indexer opens freshly written files for a few milliseconds.
+    Linux never refuses for that reason, so there a ``PermissionError`` is a
+    real permissions problem and is raised at once.
+    """
+    attempts = _REPLACE_ATTEMPTS if os.name == 'nt' else 1
+    for attempt in range(1, attempts + 1):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt == attempts:
+                raise
+            time.sleep(_REPLACE_WAIT_SECONDS * attempt)
 
 
 def _atomic_write_json(path: Path, payload: Any) -> None:
@@ -52,7 +76,7 @@ def _atomic_write_json(path: Path, payload: Any) -> None:
     try:
         with os.fdopen(fd, 'w', encoding='utf-8') as handle:
             json.dump(payload, handle, indent=2, default=str)
-        os.replace(tmp_name, path)
+        _replace_with_retry(tmp_name, path)
     except Exception:
         try:
             os.unlink(tmp_name)
