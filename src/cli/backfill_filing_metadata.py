@@ -150,9 +150,12 @@ def run_backfill(
     catalog_path: str | Path = CATALOG_FILE,
     rate_limiter: Optional[RateLimiter] = None,
     batch_size: int = BATCH_SIZE,
+    stop_after_failures: Optional[int] = None,
     out: Callable[[str], None] = print,
 ) -> BackfillSummary:
+    """``stop_after_failures``: give up after that many cover pages in a row fail to download."""
     summary = BackfillSummary()
+    consecutive_failures = 0
     rows = select_filings(storage, limit, fund)
     summary.selected = len(rows)
     out(f"Filings missing metadata: {len(rows)}" + (f" (fund filter: {fund!r})" if fund else ''))
@@ -206,8 +209,16 @@ def run_backfill(
                 if cover is None:
                     summary.failed += 1
                     summary.failed_accessions.append(accession)
+                    consecutive_failures += 1
+                    if stop_after_failures and consecutive_failures >= stop_after_failures:
+                        logger.warning(
+                            "%s cover pages in a row failed; stopping after %s of %s filings",
+                            consecutive_failures, index, len(rows),
+                        )
+                        break
                     continue
 
+                consecutive_failures = 0
                 summary.fetched += 1
                 if cover.is_amendment:
                     summary.amendments[cover.amendment_type or 'UNKNOWN'] += 1

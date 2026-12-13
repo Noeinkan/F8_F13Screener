@@ -88,7 +88,10 @@ server. `f8-api` (FastAPI on `127.0.0.1:9002`, `F8_STATIC_DIR=frontend/dist`)
 answers both the pages and `/api`. `f8-web.socket` listens on the Docker bridge
 `172.17.0.1:5173` and starts `f8-web.service`, which is only a
 `systemd-socket-proxyd` forwarding to the API. Neither answers from the
-internet. `deploy.sh` runs `npm ci && npm run build` on every deploy, disables
+internet. `deploy.sh` skips what did not change: the test suite (only the
+committed-secrets check runs when nothing but `frontend/`, `docs/` or root `*.md`
+changed since the last pass), `npm ci` (same lockfile) and the frontend build
+(same `frontend/`); `--full` forces all three. It also disables
 the old standalone Vite `f8-web.service`, and fails if the bridge does not
 return the built page and `/api/health`. The only way in is the shared nginx edge:
 
@@ -213,6 +216,7 @@ how to refresh the snapshot: [docs/DEMO.md](docs/DEMO.md). Deployed with
 
 - `src/cli/main.py`: scheduled SEC poller and Telegram integration.
 - `src/core/poll_schedule.py`: America/New_York slot clock and the alive/missed/dead judgment.
+- `src/api/auto_update.py`: the same judgment for the dashboard's "Last automatic update" line (`GET /api/updates/status`).
 - `src/cli/process_historical_13f.py`: historical catalog/holdings pipeline and dashboard DB refresh.
 - `src/core/sec_client.py`: RSS + filing URL / accession / CIK extraction.
 - `src/core/parser.py`: Information Table parsing; XML first, HTML fallback.

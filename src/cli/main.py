@@ -15,6 +15,8 @@ from zoneinfo import ZoneInfo
 from pathlib import Path
 from typing import Optional
 
+import requests
+
 # Add project root to sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
 
@@ -29,6 +31,7 @@ from src.core.storage import Storage
 from src.core.diff import compute_portfolio_diff
 from src.core.telegram_commands import TelegramCommandHandler, command_chat_ids_from_env
 from src.core.paths import DASHBOARD_DB_FILE
+from src.cli.backfill_filing_metadata import run_backfill
 from src.utils.console import safe_print
 
 def _safe_print(msg: str) -> None:
@@ -297,6 +300,40 @@ class FilingProcessor:
             notification_state.record_cycle_degraded(totals, outage, now=finished_at)
         else:
             notification_state.record_cycle(totals, now=finished_at)
+            self._fill_missing_metadata()
+
+    # Enough to heal a whole database in two runs, at 5 requests a second.
+    METADATA_FILL_LIMIT = 1000
+    # SEC refusing this many cover pages in a row is an outage: leave the rest
+    # to the next run instead of waiting out a timeout for each.
+    METADATA_FILL_MAX_FAILURES = 10
+
+    def _fill_missing_metadata(self) -> None:
+        """Read the cover page of every stored filing whose quarter or amendment type is unknown.
+
+        Without them an amendment (13F-HR/A) is not folded into the quarter it
+        corrects: a two-line addition then shows up as the fund's whole
+        portfolio. Runs after the cycle is recorded and never fails it.
+        """
+        try:
+            with requests.Session() as session:
+                summary = run_backfill(
+                    self.dashboard_storage,
+                    session=session,
+                    user_agent=self.config.sec_user_agent,
+                    limit=self.METADATA_FILL_LIMIT,
+                    stop_after_failures=self.METADATA_FILL_MAX_FAILURES,
+                    out=self.logger.debug,
+                )
+            if summary.selected:
+                self.logger.info(
+                    "Metadati filing: %s mancanti | %s completati | %s falliti",
+                    summary.selected,
+                    summary.updated,
+                    summary.failed,
+                )
+        except Exception as e:
+            self.logger.warning("Metadati filing non completati, nuovo tentativo alla prossima corsa: %s", e)
 
     # A cycle where at least this share of funds could not be read is recorded
     # as degraded, not healthy.
@@ -539,6 +576,8 @@ class FilingProcessor:
                     cik,
                     filing_date,
                     acceptance_datetime=acceptance_datetime,
+                    form=filing.get('form', ''),
+                    report_date=filing.get('report_date', ''),
                 )
             stats['already_seen'] += 1
             return
@@ -565,6 +604,8 @@ class FilingProcessor:
                     cik,
                     filing_date,
                     acceptance_datetime=acceptance_datetime,
+                    form=filing.get('form', ''),
+                    report_date=filing.get('report_date', ''),
                 )
             stats['bootstrapped'] += 1
             return
@@ -596,6 +637,8 @@ class FilingProcessor:
             cik,
             filing_date,
             acceptance_datetime=acceptance_datetime,
+            form=filing.get('form', ''),
+            report_date=filing.get('report_date', ''),
         )
 
         if self._dispatch_alert(
@@ -790,9 +833,15 @@ class FilingProcessor:
         cik: str,
         filing_date: str,
         acceptance_datetime: str = '',
+        form: str = '',
+        report_date: str = '',
     ):
         """
         Process and save holdings for a filing.
+
+        ``form`` and ``report_date`` (the quarter end) are stored with the
+        filing so an amendment is folded into the quarter it corrects. The feed
+        does not carry the quarter; ``_fill_missing_metadata`` reads it later.
 
         Returns:
             Tuple (holdings_saved: bool, portfolio_diff: dict | None)
@@ -854,6 +903,8 @@ class FilingProcessor:
                     accession_number,
                     filing_url,
                     acceptance_datetime=acceptance_datetime or filing_date,
+                    form_type=form or None,
+                    period_of_report=report_date or None,
                 )
             except Exception as e:
                 self.logger.error(

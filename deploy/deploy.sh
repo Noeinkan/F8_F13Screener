@@ -7,6 +7,13 @@
 #   bash deploy/deploy.sh --tests "tests/test_storage.py -q"
 #   bash deploy/deploy.sh --rebuild-db  # rebuild DuckDB used by dashboard
 #   bash deploy/deploy.sh --rebuild-db --workers 2
+#   bash deploy/deploy.sh --full        # no shortcuts: all tests, npm ci, frontend build
+#
+# Steps whose inputs did not change are skipped:
+#   - tests: when only frontend/, docs/ or root *.md changed since the last commit
+#     that passed them on this PC (the committed-secrets check always runs);
+#   - npm ci: when package.json and package-lock.json match the installed modules;
+#   - frontend build: when frontend/ matches the last successful build.
 set -euo pipefail
 
 VPS="root@77.42.70.26"
@@ -17,6 +24,10 @@ SKIP_TESTS=false
 TEST_ARGS="tests/"
 REBUILD_DB=false
 WORKERS=1
+FULL=false
+# Parallel pytest processes. Measured on a 16-thread PC: 1 -> 106 s, 4 -> 75 s,
+# 6 -> 51 s, 8 -> 65 s, 16 -> 127 s (they compete for the disk).
+TEST_PROCESSES=6
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -48,9 +59,13 @@ while [ $# -gt 0 ]; do
             WORKERS="$2"
             shift 2
             ;;
+        --full)
+            FULL=true
+            shift
+            ;;
         *)
             echo "Argomento non riconosciuto: $1"
-            echo "Uso: bash deploy/deploy.sh [--skip-push] [--skip-tests] [--tests \"...\"] [--rebuild-db] [--workers N]"
+            echo "Uso: bash deploy/deploy.sh [--skip-push] [--skip-tests] [--tests \"...\"] [--rebuild-db] [--workers N] [--full]"
             exit 1
             ;;
     esac
@@ -130,8 +145,36 @@ if [ "$SKIP_TESTS" = false ]; then
         exit 1
     fi
 
-    # shellcheck disable=SC2086
-    $TEST_PYTHON -m pytest $TEST_ARGS
+    # Last commit that passed the whole suite on this PC. The tree is clean here,
+    # so the commit describes exactly what was tested.
+    PASSED_FILE="$(git rev-parse --git-dir)/deploy-tests-passed"
+    PASSED_COMMIT="$(cat "$PASSED_FILE" 2>/dev/null || true)"
+    TESTS_NEEDED=true
+    if [ "$FULL" = false ] && [ "$TEST_ARGS" = "tests/" ] && [ -n "$PASSED_COMMIT" ] \
+        && CHANGED="$(git diff --name-only --no-renames "$PASSED_COMMIT" HEAD 2>/dev/null)"; then
+        if ! grep -qvE '^(frontend/.*|docs/.*|[^/]+\.md)?$' <<<"$CHANGED"; then
+            TESTS_NEEDED=false
+        fi
+    fi
+
+    if [ "$TESTS_NEEDED" = true ]; then
+        PARALLEL=""
+        if [ "$TEST_ARGS" != "tests/" ]; then
+            :  # a hand-picked subset is too small to pay for extra processes
+        elif "$TEST_PYTHON" -c "import xdist" >/dev/null 2>&1; then
+            PARALLEL="-n $TEST_PROCESSES --dist worksteal"
+        else
+            echo "  (pytest-xdist non installato: test in serie, piu' lenti)"
+        fi
+        # shellcheck disable=SC2086
+        "$TEST_PYTHON" -m pytest $PARALLEL $TEST_ARGS
+        if [ "$TEST_ARGS" = "tests/" ]; then
+            echo "$LOCAL_COMMIT" > "$PASSED_FILE"
+        fi
+    else
+        echo "→ Nothing the suite covers changed since ${PASSED_COMMIT:0:12}: secrets check only (--full runs everything)"
+        "$TEST_PYTHON" -m pytest -q tests/test_no_committed_secrets.py
+    fi
     echo "✓ Test gate passed"
 fi
 
@@ -150,7 +193,7 @@ if [ -n "$GITHUB_REPO_PATH" ]; then
 else
     echo "→ VPS repository URL configured from origin"
 fi
-ssh "$VPS" bash -s -- "$APP_DIR" "$DEPLOY_REPO_URL" "$DEPLOY_BRANCH" "$LOCAL_COMMIT" "$REBUILD_DB" "$WORKERS" <<'REMOTE'
+ssh "$VPS" bash -s -- "$APP_DIR" "$DEPLOY_REPO_URL" "$DEPLOY_BRANCH" "$LOCAL_COMMIT" "$REBUILD_DB" "$WORKERS" "$FULL" <<'REMOTE'
 set -euo pipefail
 APP_DIR="$1"
 REPO_URL="$2"
@@ -158,6 +201,7 @@ DEPLOY_BRANCH="$3"
 LOCAL_COMMIT="$4"
 REBUILD_DB="$5"
 WORKERS="$6"
+FULL="$7"
 
 if [ ! -d "$APP_DIR/.git" ]; then
     BACKUP_DIR=""
@@ -214,8 +258,29 @@ if [ "$REBUILD_DB" = true ]; then
     echo "→ Export CSV dashboard in data/exports..."
     "${APP_DIR}/venv/bin/python" -m src.cli.process_historical_13f export --export-scope both --output-dir data/exports
 fi
-echo "→ Building the production dashboard..."
-(cd "$APP_DIR/frontend" && npm ci --no-audit --no-fund && npm run build)
+# Each stamp is written only after its step succeeds, and lives in the folder the
+# step wipes when it runs (npm ci: node_modules, vite: dist). So a failed step, or
+# a build started by hand, removes it and is never mistaken for a good one.
+MODULES_STAMP="$APP_DIR/frontend/node_modules/.deploy-stamp"
+BUILD_STAMP="$APP_DIR/frontend/dist/.deploy-stamp"
+MODULES_ID="$(node -v) $(git rev-parse HEAD:frontend/package.json HEAD:frontend/package-lock.json | tr '\n' ' ')"
+BUILD_ID="$(node -v) $(git rev-parse HEAD:frontend)"
+# Files edited or added by hand on the server are not in BUILD_ID: rebuild then.
+if [ "$FULL" = false ] && [ -f frontend/dist/index.html ] \
+    && [ -z "$(git status --porcelain -- frontend)" ] \
+    && [ "$(cat "$BUILD_STAMP" 2>/dev/null || true)" = "$BUILD_ID" ]; then
+    echo "→ Frontend unchanged: keeping the current build"
+else
+    if [ "$FULL" = false ] && [ "$(cat "$MODULES_STAMP" 2>/dev/null || true)" = "$MODULES_ID" ]; then
+        echo "→ Frontend libraries unchanged: skipping npm ci"
+    else
+        (cd frontend && npm ci --no-audit --no-fund)
+        echo "$MODULES_ID" > "$MODULES_STAMP"
+    fi
+    echo "→ Building the production dashboard..."
+    (cd frontend && npm run build)
+    echo "$BUILD_ID" > "$BUILD_STAMP"
+fi
 
 sed -i 's/\r$//' deploy/f8-screener.service deploy/f8-api.service deploy/f8-web.service deploy/f8-web.socket deploy/f8-heartbeat.service deploy/f8-heartbeat.timer deploy/f8-poll.env
 # Migrate the old standalone Vite service before the socket takes its port.

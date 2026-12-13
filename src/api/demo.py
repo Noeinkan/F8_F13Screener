@@ -301,6 +301,9 @@ BLOCKED_PATHS: dict[str, str] = {
     "/api/cache/refresh/status": (
         "The demo reads a frozen snapshot, so no refresh ever runs here."
     ),
+    "/api/updates/status": (
+        "The demo reads a frozen snapshot, so it has no automatic updates."
+    ),
     "/api/overview/exports/full": (
         "The full export is off in the demo -- it is every row of the snapshot. "
         "The per-view CSV downloads all work."

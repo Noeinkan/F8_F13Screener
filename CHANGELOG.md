@@ -5,6 +5,21 @@ All notable changes to this project are recorded here. The format follows
 version numbers: each section is dated by its last change. Entries before
 2026-11 were rebuilt from the git history on 2026-12-08 and are summarised.
 
+## 2026-12-12
+
+### Added
+- **"Last automatic update" line** under the Refresh button, with the next run; red with the
+  reason when a scheduled run was missed or failed (`src/api/auto_update.py`,
+  `GET /api/updates/status`). Same judgment as the Telegram alarms. `f8-api` now loads
+  `deploy/f8-poll.env` so both use the same run times.
+
+### Fixed
+- **A small amendment no longer replaces a fund's portfolio.** The poller never stored the
+  quarter and form type of a filing, so a 13F-HR/A was not merged into the quarter it corrects
+  (Farallon, 16 Nov 2026: 2 rows shown instead of 116). It now stores both, and after each run
+  reads the missing cover pages from SEC, up to 1,000 filings at a time, newest first.
+- A refresh that could not start froze the refresh endpoints until the API was restarted.
+
 ## 2026-11-28
 
 ### Added

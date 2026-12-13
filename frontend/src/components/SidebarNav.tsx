@@ -1,5 +1,6 @@
 import { NavLink } from "react-router-dom";
 import { Stack, Text } from "@mantine/core";
+import { AutoUpdateStatus } from "@/components/AutoUpdateStatus";
 import { FilingCalendar } from "@/components/FilingCalendar";
 
 const PAGES = [
@@ -79,6 +80,7 @@ export function SidebarNav({
           {refreshing ? "Refreshing…" : "Refresh data"}
         </button>
         )}
+        {hideRefresh ? null : <AutoUpdateStatus />}
         {refreshMessage && !hideRefresh ? (
           <Text
             size="xs"

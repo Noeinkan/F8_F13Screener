@@ -179,8 +179,8 @@ def start_refresh(on_success: Optional[Callable[[], None]] = None) -> RefreshJob
                 exit_code=None,
                 error=f"failed to spawn refresh subprocess: {exc}",
             )
-            with _lock:
-                _history.append(job)
+            # _lock is already held here and is not reentrant.
+            _history.append(job)
             raise RuntimeError(job.error) from exc
 
         job = RefreshJob(

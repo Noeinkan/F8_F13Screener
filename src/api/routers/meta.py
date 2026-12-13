@@ -6,7 +6,7 @@ import logging
 
 from fastapi import APIRouter, HTTPException
 
-from src.api import demo, refresh
+from src.api import auto_update, demo, refresh
 from src.api.deps import raise_db_error
 from src.api.exceptions import DashboardDbError
 from src.api.repository import (
@@ -98,6 +98,12 @@ def refresh_status() -> dict[str, object]:
         "current": current.to_dict() if current is not None else None,
         "history": [j.to_dict() for j in refresh.recent_jobs()[-5:]],
     }
+
+
+@router.get("/api/updates/status")
+def automatic_update_status() -> dict[str, object]:
+    """When the scheduled poller last updated the data, and whether it is on time."""
+    return auto_update.status()
 
 
 @router.get("/api/funds")
