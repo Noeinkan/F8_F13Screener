@@ -5,6 +5,16 @@ All notable changes to this project are recorded here. The format follows
 version numbers: each section is dated by its last change. Entries before
 2026-11 were rebuilt from the git history on 2026-12-08 and are summarised.
 
+## 2026-12-20
+
+### Added
+- **Holdings search answers in numbers too** (NOI-115, finance data contract v1).
+  `GET /api/holdings/search` rows now carry `value_usd` (dollars after the filing's multiplier,
+  the number the `Value` text is formatted from) and `shares` (the raw count), `null` when the
+  filing has none. The page's tables still show only the formatted columns.
+- **`data_updated_at` on the holdings search**: when the scheduled poller last finished a run,
+  the same moment as the "Last automatic update" line, or `null` before the first run.
+
 ## 2026-12-12
 
 ### Added

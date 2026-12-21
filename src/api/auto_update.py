@@ -45,6 +45,19 @@ def _iso(moment: Optional[datetime], schedule: PollSchedule) -> Optional[str]:
     return schedule.to_zone(moment).isoformat() if moment else None
 
 
+def data_updated_at() -> Optional[str]:
+    """When the scheduled poller last finished a run (ISO time), or None if never recorded.
+
+    The ``data_updated_at`` of the finance data contract (NOI-115 G4): the same
+    moment the dashboard shows as "Last automatic update".
+    """
+    schedule = PollSchedule.parse(
+        os.getenv("F13F_POLL_TIMES") or DEFAULT_POLL_TIMES,
+        os.getenv("F13F_POLL_TIMEZONE") or DEFAULT_POLL_TIMEZONE,
+    )
+    return _iso(notification_state.read_health().last_cycle_at, schedule)
+
+
 def status(now: Optional[datetime] = None) -> dict[str, object]:
     # Not Config.from_env(): that refuses to load without Telegram credentials,
     # which the API has no use for.

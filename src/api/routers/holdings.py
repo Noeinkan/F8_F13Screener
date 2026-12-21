@@ -9,6 +9,7 @@ from fastapi.responses import PlainTextResponse
 
 import pandas as pd
 
+from src.api.auto_update import data_updated_at
 from src.api.deps import raise_db_error
 from src.api.exceptions import DashboardDbError
 from src.api.repository import get_dashboard_db_state, query
@@ -65,6 +66,7 @@ def _search_holdings(query_text: str, limit: int) -> dict[str, object]:
             "latest_by_fund": [],
             "all_rows": [],
             "truncated": False,
+            "data_updated_at": data_updated_at(),
         }
 
     df = add_instrument_type_column(add_ticker_column(df))
@@ -94,15 +96,21 @@ def _search_holdings(query_text: str, limit: int) -> dict[str, object]:
         multiplier_map=multiplier_map,
     )
 
-    df["Value"] = df["Value (USD)"].apply(fmt_value_dollars)
-    df["Shares"] = df["Shares"].apply(lambda value: f"{int(value):,}" if pd.notna(value) and value else "-")
-    latest["Value"] = latest["Value (USD)"].apply(fmt_value_dollars)
-    latest["Shares"] = latest["Shares"].apply(lambda value: f"{int(value):,}" if pd.notna(value) and value else "-")
+    # Numbers for machine readers (NOI-115 G2), kept before the text replaces them:
+    # ``value_usd`` is dollars after the filing's multiplier, ``shares`` the raw count.
+    for frame in (df, latest):
+        frame["value_usd"] = pd.to_numeric(frame["Value (USD)"], errors="coerce")
+        frame["shares"] = pd.to_numeric(frame["Shares"], errors="coerce")
+        frame["Value"] = frame["Value (USD)"].apply(fmt_value_dollars)
+        frame["Shares"] = frame["Shares"].apply(lambda value: f"{int(value):,}" if pd.notna(value) and value else "-")
 
+    numeric = ["value_usd", "shares"]
     display_all = df[
-        ["Ticker", "Type", "Issuer", "CUSIP", "Fund", "Filing Date", "Put/Call", "Shares", "Value"]
+        ["Ticker", "Type", "Issuer", "CUSIP", "Fund", "Filing Date", "Put/Call", "Shares", "Value", *numeric]
     ].head(limit)
-    display_latest = latest[["Ticker", "Type", "Issuer", "Fund", "Filing Date", "Put/Call", "Shares", "Value"]]
+    display_latest = latest[
+        ["Ticker", "Type", "Issuer", "Fund", "Filing Date", "Put/Call", "Shares", "Value", *numeric]
+    ]
 
     return {
         "query": query_text,
@@ -114,6 +122,7 @@ def _search_holdings(query_text: str, limit: int) -> dict[str, object]:
         "latest_by_fund": records_from_dataframe(display_latest),
         "all_rows": records_from_dataframe(display_all),
         "truncated": len(df) > limit,
+        "data_updated_at": data_updated_at(),
     }
 
 

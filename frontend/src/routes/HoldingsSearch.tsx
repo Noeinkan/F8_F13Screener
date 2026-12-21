@@ -23,6 +23,7 @@ type HoldingsSearchResponse = {
   latest_by_fund: Record<string, unknown>[];
   all_rows: Record<string, unknown>[];
   truncated: boolean;
+  data_updated_at?: string | null;
 };
 
 const LATEST_BY_FUND_COLUMN_ORDER = [
@@ -47,6 +48,14 @@ const ALL_ROWS_COLUMN_ORDER = [
   "Shares",
   "Value",
 ];
+
+// Plain numbers for machine readers (NOI-115 G2). The tables show the formatted
+// "Shares" and "Value" columns instead.
+const MACHINE_ONLY_KEYS = new Set(["value_usd", "shares"]);
+
+function displayColumns(rows: Record<string, unknown>[]): string[] {
+  return rows[0] ? Object.keys(rows[0]).filter((key) => !MACHINE_ONLY_KEYS.has(key)) : [];
+}
 
 function safeFileToken(value: string): string {
   const token = value.trim().replace(/[^0-9A-Za-z._-]+/g, "_").replace(/^_+|_+$/g, "");
@@ -95,15 +104,9 @@ export function HoldingsSearchPage() {
     return set.values().next().value ?? null;
   }, [data]);
 
-  const latestColumns = useMemo(() => {
-    const rows = data?.latest_by_fund ?? [];
-    return rows[0] ? Object.keys(rows[0]) : [];
-  }, [data?.latest_by_fund]);
+  const latestColumns = useMemo(() => displayColumns(data?.latest_by_fund ?? []), [data?.latest_by_fund]);
 
-  const allRowsColumns = useMemo(() => {
-    const rows = data?.all_rows ?? [];
-    return rows[0] ? Object.keys(rows[0]) : [];
-  }, [data?.all_rows]);
+  const allRowsColumns = useMemo(() => displayColumns(data?.all_rows ?? []), [data?.all_rows]);
 
   const exportFileName = useMemo(() => `f8_13f_search_${safeFileToken(trimmedSubmitted)}.csv`, [trimmedSubmitted]);
   const exportHref = trimmedSubmitted
