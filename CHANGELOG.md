@@ -5,6 +5,16 @@ All notable changes to this project are recorded here. The format follows
 version numbers: each section is dated by its last change. Entries before
 2026-11 were rebuilt from the git history on 2026-12-08 and are summarised.
 
+## 2026-12-21
+
+### Added
+- **A read-only address for the Noein Agents bot** (NOI-115 G10):
+  `GET /api/service/holdings/search`, the same answer as `/api/holdings/search`. It is the only
+  address outside the nginx password; F8 demands `F8_SERVICE_TOKEN` there
+  (`Authorization: Bearer`, 32+ characters) and refuses every request while it is unset. The
+  search page keeps its own address and the password (`src/api/service_token.py`). Live after
+  `deploy/deploy.sh`, then `deploy/edge-install.sh`.
+
 ## 2026-12-20
 
 ### Added

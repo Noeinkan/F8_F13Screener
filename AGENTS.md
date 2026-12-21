@@ -114,6 +114,13 @@ combined with `DEMO_MODE`. The header's **Apps** menu (`SiblingApps.tsx`,
 owner-only and never points at a demo. Contract shared by the three repos:
 [docs/cross-app-links.md](docs/cross-app-links.md).
 
+The Noein Agents bot reads `GET /api/service/holdings/search`, the only address
+outside the nginx password. `src/api/service_token.py` demands
+`Authorization: Bearer <F8_SERVICE_TOKEN>` there and refuses everyone while the
+variable is unset. The token (32+ characters) lives on the server in
+`/etc/f8-screener/api.env`, never in the repo. Changing the address means
+changing `deploy/edge/f8-live.conf` too, then `bash deploy/edge-install.sh`.
+
 `deploy/deploy.sh` and `deploy/install.sh` install Node.js, build the frontend,
 register `f8-api.service`, `f8-web.socket` and `f8-web.service`, and remove the
 legacy `f8-dashboard.service` if it still exists on the host.
@@ -228,6 +235,7 @@ how to refresh the snapshot: [docs/DEMO.md](docs/DEMO.md). Deployed with
 - `deploy/f8-api.service`: FastAPI on 9002 on Hetzner, serving the API and the built React bundle (`src/api/static_site.py`).
 - `deploy/f8-web.socket` + `f8-web.service`: socket on the Docker bridge (5173) and the proxy that forwards it to the API.
 - `src/api/owner_login.py`: optional owner login (`F8_LOGIN_REQUIRED=1`).
+- `src/api/service_token.py` + `src/api/routers/service.py`: the bot's token and its one read-only address.
 - `src/core/telegram_commands.py` + `deploy/chat-refresh.sh`, `deploy/chat-rescan.sh`: Telegram chat commands for all three apps.
 - `frontend/src/config/siblingApps.ts`, `frontend/src/components/SiblingApps.tsx`: links to SearchForAlpha and Congress Trading ([docs/cross-app-links.md](docs/cross-app-links.md)).
 - `frontend/src/components/FundWatchlistTable.tsx`: on Fund Analysis, pick up to 10 long holdings and download them as a SearchForAlpha watchlist file.

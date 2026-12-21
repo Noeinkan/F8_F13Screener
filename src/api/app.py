@@ -9,9 +9,9 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from src.api import demo, demo_mail, owner_login, settings
+from src.api import demo, demo_mail, owner_login, service_token, settings
 from src.api.static_site import mount_frontend
-from src.api.routers import consensus, exports, funds, holdings, meta, overview
+from src.api.routers import consensus, exports, funds, holdings, meta, overview, service
 from src.api.routers import demo as demo_routes
 from src.core.dashboard_snapshot import prune_orphan_snapshots
 
@@ -58,6 +58,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    service_token.validate()
     if owner_login.is_required():
         if demo.is_enabled():
             raise owner_login.LoginConfigError("F8_LOGIN_REQUIRED and DEMO_MODE cannot both be on")
@@ -80,6 +81,8 @@ def create_app() -> FastAPI:
     app.include_router(overview.router)
     app.include_router(exports.router)
     app.include_router(holdings.router)
+    if not demo.is_enabled():
+        app.include_router(service.router)
     app.include_router(funds.router)
     app.include_router(consensus.router)
 

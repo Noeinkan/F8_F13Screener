@@ -174,6 +174,21 @@ if [ "$ANON" != "401" ]; then
     restore
     exit 1
 fi
+# The bot's address skips the password, so F8 must be the one refusing there;
+# the search page's own address must still be behind the password.
+BOT="$(http_code "https://$DOMAIN/api/service/holdings/search?q=AAPL")"
+PAGE="$(http_code "https://$DOMAIN/api/holdings/search?q=AAPL")"
+echo "    bot address without token -> $BOT, search page address without login -> $PAGE"
+case "$BOT" in
+    401) ;;
+    404) echo "    (F8 non ha ancora l'indirizzo del bot: esegui deploy/deploy.sh)" ;;
+    *) echo "ERRORE: atteso 401 senza token, ottenuto $BOT. Vhost precedente ripristinato."; restore; exit 1 ;;
+esac
+if [ "$PAGE" != "401" ]; then
+    echo "ERRORE: la ricerca risponde $PAGE senza login. Vhost precedente ripristinato."
+    restore
+    exit 1
+fi
 CAPSAR="$(http_code "$CAPSAR_HEALTH")"
 echo "    $CAPSAR_HEALTH -> $CAPSAR"
 if [ "$CAPSAR" != "200" ]; then

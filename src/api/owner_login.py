@@ -36,12 +36,15 @@ from urllib.parse import parse_qs, quote
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
+from src.api.service_token import SERVICE_SEARCH_PATH
+
 COOKIE_NAME = "f8_session"
 SESSION_SECONDS = 14 * 24 * 3600
 MAX_FAILURES = 5
 LOCK_SECONDS = 15 * 60
 MIN_SECRET_KEY_LENGTH = 32
-OPEN_PATHS = frozenset({"/login", "/logout", "/api/health", "/robots.txt"})
+# SERVICE_SEARCH_PATH is open to this gate only: its route demands the service token.
+OPEN_PATHS = frozenset({"/login", "/logout", "/api/health", "/robots.txt", SERVICE_SEARCH_PATH})
 
 
 class LoginConfigError(RuntimeError):

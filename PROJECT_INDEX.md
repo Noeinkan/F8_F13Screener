@@ -36,6 +36,7 @@ SEC 13F screener for tracked hedge funds. It polls SEC EDGAR at 09:00, 12:00 and
 - [src/core/notifier.py](src/core/notifier.py): Telegram notification plumbing.
 - [src/core/telegram_commands.py](src/core/telegram_commands.py): chat commands (`/status`, `/refresh`, `/rescan`…); the only reader of the shared bot, dispatching to F9 and SearchForAlpha through `deploy/chat-*.sh`.
 - [src/api/owner_login.py](src/api/owner_login.py): optional owner login, on with `F8_LOGIN_REQUIRED=1`.
+- [src/api/service_token.py](src/api/service_token.py) + [routers/service.py](src/api/routers/service.py): the Noein Agents bot's token and its one read-only address.
 - [src/api/static_site.py](src/api/static_site.py): serves the built React bundle from FastAPI when `F8_STATIC_DIR` is set (production and demo).
 - [frontend/src/config/siblingApps.ts](frontend/src/config/siblingApps.ts) + [SiblingApps.tsx](frontend/src/components/SiblingApps.tsx): links to SearchForAlpha and Congress Trading — contract in [docs/cross-app-links.md](docs/cross-app-links.md).
 - [frontend/src/components/FundWatchlistTable.tsx](frontend/src/components/FundWatchlistTable.tsx): exports up to 10 long holdings as a SearchForAlpha watchlist file.
@@ -103,6 +104,7 @@ rtk pytest tests/ -v
 - [tests/test_web_sql_queries.py](tests/test_web_sql_queries.py)
 - [tests/test_api_health.py](tests/test_api_health.py)
 - [tests/test_owner_login.py](tests/test_owner_login.py)
+- [tests/test_api_service_token.py](tests/test_api_service_token.py)
 - [tests/test_telegram_commands.py](tests/test_telegram_commands.py)
 
 ## Troubleshooting Shortcuts
