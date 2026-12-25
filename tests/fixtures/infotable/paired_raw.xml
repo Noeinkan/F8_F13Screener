@@ -5,10 +5,10 @@
     <titleOfClass>COM</titleOfClass>
     <cusip>037833100</cusip>
     <value>174347025280</value>
-    <shrsOrPrn>
+    <shrsOrPrnAmt>
       <sshPrnamt>905560000</sshPrnamt>
       <sshPrnamtType>SH</sshPrnamtType>
-    </shrsOrPrn>
+    </shrsOrPrnAmt>
     <investmentDiscretion>DFND</investmentDiscretion>
     <otherManager>4,8,11</otherManager>
     <votingAuthority>
@@ -23,10 +23,10 @@
     <cusip>060505104</cusip>
     <figi>BBG000BCTLF6</figi>
     <value>34775108042</value>
-    <shrsOrPrn>
+    <shrsOrPrnAmt>
       <sshPrnamt>1032852006</sshPrnamt>
       <sshPrnamtType>SH</sshPrnamtType>
-    </shrsOrPrn>
+    </shrsOrPrnAmt>
     <investmentDiscretion>DFND</investmentDiscretion>
     <otherManager>4,5</otherManager>
     <votingAuthority>
@@ -40,10 +40,10 @@
     <titleOfClass>COM</titleOfClass>
     <cusip>88160R101</cusip>
     <value>2484900</value>
-    <shrsOrPrn>
+    <shrsOrPrnAmt>
       <sshPrnamt>10000</sshPrnamt>
       <sshPrnamtType>SH</sshPrnamtType>
-    </shrsOrPrn>
+    </shrsOrPrnAmt>
     <putCall>Call</putCall>
     <investmentDiscretion>SOLE</investmentDiscretion>
     <votingAuthority>
@@ -57,10 +57,10 @@
     <titleOfClass>NOTE 10.250% 5/0</titleOfClass>
     <cusip>146869AJ1</cusip>
     <value>5412500</value>
-    <shrsOrPrn>
+    <shrsOrPrnAmt>
       <sshPrnamt>5000000</sshPrnamt>
       <sshPrnamtType>PRN</sshPrnamtType>
-    </shrsOrPrn>
+    </shrsOrPrnAmt>
     <investmentDiscretion>SOLE</investmentDiscretion>
     <votingAuthority>
       <Sole>0</Sole>
@@ -73,10 +73,10 @@
     <titleOfClass>COM</titleOfClass>
     <cusip>00206R102</cusip>
     <value>16780</value>
-    <shrsOrPrn>
+    <shrsOrPrnAmt>
       <sshPrnamt>1000</sshPrnamt>
       <sshPrnamtType>SH</sshPrnamtType>
-    </shrsOrPrn>
+    </shrsOrPrnAmt>
     <putCall>Put</putCall>
     <investmentDiscretion>OTR</investmentDiscretion>
     <otherManager>1</otherManager>

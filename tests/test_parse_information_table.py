@@ -23,9 +23,9 @@ SAMPLE_XML = '''<?xml version="1.0" encoding="UTF-8"?>
     <titleOfClass>COM</titleOfClass>
     <cusip>123456789</cusip>
     <value>1000</value>
-    <shrsOrPrn>
+    <shrsOrPrnAmt>
       <sshPrnamt>500</sshPrnamt>
-    </shrsOrPrn>
+    </shrsOrPrnAmt>
     <putCall/>
     <investmentDiscretion>SOLE</investmentDiscretion>
     <otherManager/>
@@ -327,9 +327,9 @@ def test_parse_xml_tolerates_case_variants_of_info_table():
     content = b'''<?xml version="1.0"?>
     <informationtable>
       <INFOTABLE><NAMEOFISSUER>ACME CORP</NAMEOFISSUER><CUSIP>123456789</CUSIP><VALUE>10</VALUE>
-        <SHRSORPRN><SSHPRNAMT>5</SSHPRNAMT><SSHPRNAMTTYPE>SH</SSHPRNAMTTYPE></SHRSORPRN></INFOTABLE>
+        <SHRSORPRNAMT><SSHPRNAMT>5</SSHPRNAMT><SSHPRNAMTTYPE>SH</SSHPRNAMTTYPE></SHRSORPRNAMT></INFOTABLE>
       <infotable><nameofissuer>BETA INC</nameofissuer><cusip>987654321</cusip><value>20</value>
-        <shrsorprn><sshprnamttype>PRN</sshprnamttype><sshprnamt>7</sshprnamt></shrsorprn></infotable>
+        <shrsorprnamt><sshprnamttype>PRN</sshprnamttype><sshprnamt>7</sshprnamt></shrsorprnamt></infotable>
     </informationtable>'''
 
     holdings = parser.parse_information_table_content(content)
@@ -338,6 +338,34 @@ def test_parse_xml_tolerates_case_variants_of_info_table():
         ('ACME CORP', 5, 'SH'),
         ('BETA INC', 7, 'PRN'),  # amount found even when the type element comes first
     ]
+
+
+def test_parse_real_sec_table_reads_share_counts():
+    """A table exactly as filed (MFN Partners, 0000904454-26-000248).
+
+    Hand-written fixtures once named the share element ``shrsOrPrn``; SEC names it
+    ``shrsOrPrnAmt``, so every real filing was stored without shares and the suite
+    stayed green. This file must stay a verbatim copy.
+    """
+    content = (FIXTURES / 'sec_real_0000904454-26-000248.xml').read_bytes()
+
+    holdings = parser.parse_information_table_content(content)
+
+    assert [(h['cusip'], h['value'], h['shares'], h['shares_raw'], h['sh_prn']) for h in holdings] == [
+        ('G7553X114', 320000, 400000, '400000', 'SH'),
+        ('G7553X106', 24600000, 2400000, '2400000', 'SH'),
+    ]
+    assert holdings[1]['all_columns_raw'] == (
+        'RICE ACQUISITION CORP 3 | ORD SHS CL A | G7553X106 | BBG01X0FFN50 | 24,600,000 | 2,400,000 | SH'
+        ' |  | SOLE |  | 2,400,000 | 0 | 0'
+    )
+
+
+def test_parse_xml_still_accepts_the_short_share_element_name():
+    content = SAMPLE_XML.replace('shrsOrPrnAmt', 'shrsOrPrn')
+    assert '<shrsOrPrn>' in content
+
+    assert [h['shares'] for h in parser.parse_information_table_content(content)] == [500]
 
 
 def test_raw_xml_and_its_xslform_rendering_parse_to_identical_holdings():

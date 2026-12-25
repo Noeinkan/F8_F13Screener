@@ -279,10 +279,10 @@ class HoldingsParser:
             figi = get_tag_text('figi')
             value_raw = get_tag_text('value', 'marketValue')
 
-            # shrsOrPrn can be nested
+            # SEC's schema names it shrsOrPrnAmt; the short form is only a fallback.
             sh_qty = ''
             sh_prn_type = ''
-            sh_tag = self._find_local(entry, 'shrsOrPrn')
+            sh_tag = self._find_local(entry, 'shrsOrPrnAmt', 'shrsOrPrn')
             if sh_tag:
                 amt = self._find_local(sh_tag, 'sshPrnamt')
                 sh_qty = amt.get_text(strip=True) if amt else ''

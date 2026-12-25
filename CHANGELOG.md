@@ -5,6 +5,19 @@ All notable changes to this project are recorded here. The format follows
 version numbers: each section is dated by its last change. Entries before
 2026-11 were rebuilt from the git history on 2026-12-08 and are summarised.
 
+## 2026-12-25
+
+### Fixed
+- **Share counts missing from filings read as XML** (NOI-115 G11). The parser looked for
+  `shrsOrPrn`; SEC names the element `shrsOrPrnAmt`, so shares, the SH/PRN type and the raw share
+  text were saved empty. The hand-written test files had the same wrong name; the suite now also
+  reads a table exactly as filed.
+
+### Added
+- `python -m src.cli.repair_missing_shares` (`--dry-run` first): re-reads from SEC the filings
+  stored without shares and replaces their rows in DuckDB and in the poller's SQLite. It sends no
+  alerts and does not touch `seen_filings`.
+
 ## 2026-12-21
 
 ### Added
