@@ -150,7 +150,8 @@ Telegram is the only channel. Two processes send:
   **EDGAR**. The per-position detail deliberately stays in the dashboard.
 - **`f8-heartbeat`** (systemd timer, every 10 min) sends everything periodic:
   the wave digest (with "X di N fondi" progress in its header), the daily
-  heartbeat and wave progress (both *silent*: no phone buzz), the dead-poller
+  heartbeat (off on the server: `F13F_ENABLE_HEARTBEAT=false` in `f8-poll.env`;
+  `/refresh` still sends it) and wave progress (both *silent*: no phone buzz), the dead-poller
   alarm and the pre-deadline reminder. Wave progress only goes out when the
   count moved and no digest already reported it.
 - Both services need `F13F_DASHBOARD_BASE_URL`, or links fall back to

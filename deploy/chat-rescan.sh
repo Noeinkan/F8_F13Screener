@@ -25,4 +25,4 @@ if ! systemd-run --unit="$UNIT" --collect --quiet \
 fi
 echo "OK   13F screener: SEC check started"
 echo "OK   Congress ingest started (unit ${UNIT}; log /var/log/f9-congress-trading/ingest.log)"
-echo "     The alpha digest follows at the end of the ingest."
+echo "     The alpha digest follows at the end of the ingest, if there is anything new."

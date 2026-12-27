@@ -5,6 +5,13 @@ All notable changes to this project are recorded here. The format follows
 version numbers: each section is dated by its last change. Entries before
 2026-11 were rebuilt from the git history on 2026-12-08 and are summarised.
 
+## 2026-12-27
+
+### Changed
+- The daily "Screener attivo" message is off (`F13F_ENABLE_HEARTBEAT=false` in
+  `deploy/f8-poll.env`). The dead-poller, missed-run and SEC alarms are unchanged, and `/refresh`
+  still sends the line on request. Live after `deploy/deploy.sh`.
+
 ## 2026-12-25
 
 ### Fixed

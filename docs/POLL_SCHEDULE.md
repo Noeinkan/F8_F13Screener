@@ -23,7 +23,8 @@ poller's sake.
 
 `F13F_HEARTBEAT_HOUR` (default 8) is also a wall hour in `F13F_POLL_TIMEZONE`,
 so the daily proof-of-life message goes out at 08:00 New York, before the
-morning run. It usually describes the previous day's three cycles.
+morning run. It usually describes the previous day's three cycles. It is off on
+the server (`F13F_ENABLE_HEARTBEAT=false`); `/refresh` still sends it on request.
 
 ## Where to change it
 
@@ -36,6 +37,7 @@ F13F_POLL_TIMEZONE=America/New_York
 F13F_POLL_GRACE_MINUTES=45
 F13F_LIVENESS_INTERVAL_SECONDS=300
 F13F_HEALTH_STALE_MINUTES=30
+F13F_ENABLE_HEARTBEAT=false
 F13F_HEARTBEAT_HOUR=8
 ```
 
