@@ -1,5 +1,10 @@
 # AGENTS.md
 
+> **Finance workspace.** For planning, prioritisation and decision analysis, read
+> the shared [workspace mandate](../F2_SearchForAlpha_lab/docs/mandato.md) when available.
+> Weigh financial, geographic, professional and time freedom alongside quality of life today.
+> Challenge assumptions and flag poor uses of time or capital. Keep personal details out of Git.
+
 Compact working notes for this repo.
 
 See [PROJECT_INDEX.md](PROJECT_INDEX.md) first for the shortest route to the current repo map.
@@ -253,6 +258,7 @@ how to refresh the snapshot: [docs/DEMO.md](docs/DEMO.md). Deployed with
 
 ## Rules
 
+- When a task found something out (a result, a wrong assumption, a trap in the data), add a dated entry to [docs/diary.md](docs/diary.md) before reporting it done, failures included. Read it before investigating something that may already be answered. This repository is public: no personal data there.
 - Match tracked funds by CIK only, never by fund name.
 - `HoldingsParser` tries XML first, then HTML fallback.
 - `paths.py` is the single source of truth for data paths and directory creation.

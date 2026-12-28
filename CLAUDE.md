@@ -253,6 +253,7 @@ how to refresh the snapshot: [docs/DEMO.md](docs/DEMO.md). Deployed with
 
 ## Rules
 
+- When a task found something out (a result, a wrong assumption, a trap in the data), add a dated entry to [docs/diary.md](docs/diary.md) before reporting it done, failures included. Read it before investigating something that may already be answered. This repository is public: no personal data there.
 - Match tracked funds by CIK only, never by fund name.
 - `HoldingsParser` tries XML first, then HTML fallback.
 - `paths.py` is the single source of truth for data paths and directory creation.
