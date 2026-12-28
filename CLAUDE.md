@@ -2,6 +2,10 @@
 
 Compact working notes for this repo.
 
+> **Finance workspace.** For planning, prioritisation and decision analysis, read
+> the shared [mission](../F0_FinancialFreedom/MISSION.md) and [working rules](../F0_FinancialFreedom/AGENTS.md) when available.
+> Keep personal details out of Git.
+
 See [PROJECT_INDEX.md](PROJECT_INDEX.md) first for the shortest route to the current repo map.
 
 ## Project

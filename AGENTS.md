@@ -1,7 +1,7 @@
 # AGENTS.md
 
 > **Finance workspace.** For planning, prioritisation and decision analysis, read
-> the shared [workspace mandate](../F2_SearchForAlpha_lab/docs/mandato.md) when available.
+> the shared [mission](../F0_FinancialFreedom/MISSION.md) and [working rules](../F0_FinancialFreedom/AGENTS.md) when available.
 > Weigh financial, geographic, professional and time freedom alongside quality of life today.
 > Challenge assumptions and flag poor uses of time or capital. Keep personal details out of Git.
 
