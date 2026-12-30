@@ -9,7 +9,7 @@ from src.core.parser import HoldingsParser
 import requests
 from bs4 import BeautifulSoup
 
-USER_AGENT = 'andrea.aita@libero.it'
+USER_AGENT = 'support@noeinsolutions.com'
 
 # URL del filing di test
 info_table_url = "https://www.sec.gov/Archives/edgar/data/1656456/000165645625000006/xslForm13F_X02/primary_doc.xml"

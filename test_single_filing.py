@@ -10,7 +10,7 @@ from src.core.sec_client import SECClient
 import json
 
 # Setup
-USER_AGENT = 'andrea.aita@libero.it'
+USER_AGENT = 'support@noeinsolutions.com'
 parser = HoldingsParser(USER_AGENT)
 sec_client = SECClient(USER_AGENT)
 

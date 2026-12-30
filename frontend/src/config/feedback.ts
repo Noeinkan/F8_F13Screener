@@ -16,7 +16,7 @@
 // hand-off can still be copied out by hand — a note must never be able to
 // vanish silently.
 
-const FEEDBACK_EMAIL_FALLBACK = "andrea.aita@noeinsolutions.com";
+const FEEDBACK_EMAIL_FALLBACK = "support@noeinsolutions.com";
 
 export const APP_NAME = "F8 13F Screener";
 

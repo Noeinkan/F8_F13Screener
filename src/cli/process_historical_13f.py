@@ -181,7 +181,7 @@ def check_disk_space(path: str, min_space_mb: int = 100):
         raise RuntimeError(f"Spazio su disco insufficiente: {free_mb:.1f} MB disponibili, richiesto almeno {min_space_mb} MB")
 
 # ==================== CONFIGURAZIONE ====================
-USER_AGENT = os.getenv('SEC_USER_AGENT', 'andrea.aita@libero.it')
+USER_AGENT = os.getenv('SEC_USER_AGENT', 'support@noeinsolutions.com')
 HEADERS = {'User-Agent': USER_AGENT}
 CUTOFF_DATE = '2020-01-01'  # Solo ultimi 5 anni
 # CATALOG_FILE, HISTORICAL_HOLDINGS_CSV, PROCESSED_TRACKING_FILE, PROCESSING_METRICS_FILE imported from paths.py

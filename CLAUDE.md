@@ -99,7 +99,7 @@ changed since the last pass), `npm ci` (same lockfile) and the frontend build
 the old standalone Vite `f8-web.service`, and fails if the bridge does not
 return the built page and `/api/health`. The only way in is the shared nginx edge:
 
-- Dashboard: `https://13f.noeinsolutions.com/` — password protected (login `andrea.aita@noeinsolutions.com`)
+- Dashboard: `https://13f.noeinsolutions.com/` — password protected
 
 The vhost and its password live in `deploy/edge/` and are installed with
 `bash deploy/edge-install.sh` (`--set-password` to change the login). Run it

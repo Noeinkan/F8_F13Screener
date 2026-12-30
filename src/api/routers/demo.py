@@ -74,7 +74,7 @@ def _check_and_count(ip: str, email: str) -> None:
                 429,
                 "demo_daily_cap",
                 "The demo has handed out its links for today. It resets at "
-                "midnight UTC -- or write to andrea.aita@noeinsolutions.com and "
+                "midnight UTC -- or write to support@noeinsolutions.com and "
                 "I will open it for you now.",
             )
 
@@ -95,7 +95,7 @@ def _check_and_count(ip: str, email: str) -> None:
                 429,
                 "demo_rate_limited",
                 "That is a lot of links from one connection. Try again in an "
-                "hour, or write to andrea.aita@noeinsolutions.com.",
+                "hour, or write to support@noeinsolutions.com.",
             )
 
         recent.append(now)
@@ -177,7 +177,7 @@ async def request_access(request: Request) -> dict:
             502,
             "demo_mail_failed",
             "The link could not be sent just now. Try again in a minute, or "
-            "write to andrea.aita@noeinsolutions.com.",
+            "write to support@noeinsolutions.com.",
         ) from exc
 
     notify = demo.notify_address()
